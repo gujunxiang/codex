@@ -14,6 +14,7 @@ use crate::bottom_pane::prompt_args::slash_args_elements;
 use crate::bottom_pane::slash_commands::BuiltinCommandFlags;
 use crate::bottom_pane::slash_commands::ServiceTierCommand;
 use crate::bottom_pane::slash_commands::SlashCommandItem;
+use crate::bottom_pane::slash_commands::find_enabled_skill;
 use crate::bottom_pane::slash_commands::find_slash_command;
 use crate::goal_display::GOAL_USAGE;
 use crate::goal_files::GoalDraft;
@@ -1249,9 +1250,24 @@ impl ChatWidget {
         }
 
         let service_tier_commands = self.current_model_service_tier_commands();
+        let is_skill =
+            find_enabled_skill(name, self.bottom_pane.skills().map(Vec::as_slice)).is_some();
         let Some(command) =
             find_slash_command(name, self.builtin_command_flags(), &service_tier_commands)
         else {
+            if is_skill {
+                // `/skill-name args` is the slash form of `$skill-name args`.
+                let mut text = text;
+                text.replace_range(0..1, "$");
+                self.submit_user_message(UserMessage {
+                    text,
+                    local_images,
+                    remote_image_urls,
+                    text_elements,
+                    mention_bindings,
+                });
+                return QueueDrain::Stop;
+            }
             self.add_info_message(
                 format!(
                     r#"Unrecognized command '/{name}'. Type "/" for a list of supported commands."#

@@ -1,7 +1,12 @@
 //! Slash-command input parsing, cursor detection, and completion helpers.
+//!
+//! Enabled skills are also nameable as `/skill-name`; submission rewrites that leading token to
+//! the equivalent `$skill-name` mention. Built-in commands always take precedence, and skill
+//! names only join the popup after the user narrows the filter.
 
 use std::ops::Range;
 
+use codex_app_server_protocol::SkillMetadata;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyModifiers;
@@ -13,7 +18,9 @@ use crate::bottom_pane::prompt_args::parse_slash_name;
 use crate::bottom_pane::slash_commands::BuiltinCommandFlags;
 use crate::bottom_pane::slash_commands::ServiceTierCommand;
 use crate::bottom_pane::slash_commands::SlashCommandItem;
+use crate::bottom_pane::slash_commands::find_enabled_skill;
 use crate::bottom_pane::slash_commands::find_slash_command;
+use crate::bottom_pane::slash_commands::has_skill_prefix;
 use crate::bottom_pane::slash_commands::has_slash_command_prefix;
 use crate::slash_command::SlashCommand;
 
@@ -52,6 +59,7 @@ pub(super) struct SlashInput<'a> {
     is_bash_mode: bool,
     command_flags: BuiltinCommandFlags,
     service_tier_commands: &'a [ServiceTierCommand],
+    skills: Option<&'a [SkillMetadata]>,
 }
 
 impl<'a> SlashInput<'a> {
@@ -60,12 +68,14 @@ impl<'a> SlashInput<'a> {
         is_bash_mode: bool,
         command_flags: BuiltinCommandFlags,
         service_tier_commands: &'a [ServiceTierCommand],
+        skills: Option<&'a [SkillMetadata]>,
     ) -> Self {
         Self {
             enabled,
             is_bash_mode,
             command_flags,
             service_tier_commands,
+            skills,
         }
     }
 
@@ -83,11 +93,39 @@ impl<'a> SlashInput<'a> {
         if input_starts_with_space || name.contains('/') {
             return SubmissionValidation::Valid;
         }
-        if self.command(name).is_some() {
+        if self.command(name).is_some() || self.skill(name).is_some() {
             SubmissionValidation::Valid
         } else {
             SubmissionValidation::UnknownCommand(name.to_string())
         }
+    }
+
+    /// Resolve a slash-command name to an enabled skill. Built-ins take precedence.
+    pub(super) fn skill(&self, name: &str) -> Option<&'a SkillMetadata> {
+        if !self.enabled || self.is_bash_mode || name.contains('/') {
+            return None;
+        }
+        find_enabled_skill(name, self.skills)
+    }
+
+    /// Resolve `text` to a skill command that should be submitted as `$name`.
+    ///
+    /// Mirrors [`Self::validate_submission`]: leading whitespace and names
+    /// containing `/` are plain text, and built-in commands are never treated
+    /// as skills.
+    pub(super) fn skill_command_for_text(
+        &self,
+        text: &str,
+        input_starts_with_space: bool,
+    ) -> Option<&'a SkillMetadata> {
+        if input_starts_with_space {
+            return None;
+        }
+        let (name, _rest, _rest_offset) = parse_slash_name(text)?;
+        if self.command(name).is_some() {
+            return None;
+        }
+        self.skill(name)
     }
 
     pub(super) fn bare_command(&self, text: &str) -> Option<SlashCommandItem> {
@@ -170,6 +208,7 @@ impl<'a> SlashInput<'a> {
         }
 
         has_slash_command_prefix(name, self.command_flags, self.service_tier_commands)
+            || has_skill_prefix(name, self.skills)
     }
 
     pub(super) fn command_popup(
@@ -195,6 +234,7 @@ impl<'a> SlashInput<'a> {
             },
             self.service_tier_commands.to_vec(),
         )
+        .with_skills(self.skills)
         .with_frequencies(usage.frequencies());
         command_popup.on_composer_text_change(filter_text.to_string());
         command_popup
@@ -323,6 +363,19 @@ impl ChatComposer {
                         return (InputResult::None, true);
                     }
 
+                    if let CommandItem::Skill(skill) = &selected_cmd {
+                        let completed_text =
+                            completed_skill_text(self.draft.textarea.text(), &skill.name);
+                        self.draft
+                            .textarea
+                            .set_text_clearing_elements(&completed_text);
+                        self.draft.is_bash_mode = false;
+                        self.draft
+                            .textarea
+                            .set_cursor(self.draft.textarea.text().len());
+                        return (InputResult::None, true);
+                    }
+
                     if let Some(completed_text) =
                         selected_command_completion(&first_line, &selected_cmd)
                     {
@@ -400,11 +453,25 @@ impl ChatComposer {
                                     |(_, args, _)| parent_owned_command_is_allowed(*cmd, args),
                                 )
                             }
-                            CommandItem::ServiceTier(_) => false,
+                            CommandItem::ServiceTier(_) | CommandItem::Skill(_) => false,
                         };
                         if !command_is_allowed {
                             return (InputResult::ParentOwnedInputBlocked, true);
                         }
+                    }
+                    if let CommandItem::Skill(skill) = &sel {
+                        let completed_text =
+                            completed_skill_text(self.draft.textarea.text(), &skill.name);
+                        self.draft
+                            .textarea
+                            .set_text_clearing_elements(&completed_text);
+                        self.draft.is_bash_mode = false;
+                        self.draft
+                            .textarea
+                            .set_cursor(self.draft.textarea.text().len());
+                        self.popups.active = ActivePopup::None;
+                        return self
+                            .handle_submission(self.queue_submissions || self.is_task_running);
                     }
                     if self
                         .complete_selected_slash_command_preserving_existing_draft_tail_as_inline_args(
@@ -427,6 +494,8 @@ impl ChatComposer {
                             CommandItem::ServiceTier(command) => {
                                 InputResult::ServiceTierCommand(command)
                             }
+                            // Skill selections submit through the branch above.
+                            CommandItem::Skill(_) => InputResult::None,
                         },
                         true,
                     );
@@ -551,6 +620,22 @@ pub(super) fn selected_command_dispatches_immediately_on_tab(command: &CommandIt
     matches!(command, CommandItem::Builtin(SlashCommand::Skills))
 }
 
+/// Rewrite the leading slash token of `text` to `/{skill_name}`, preserving any arguments.
+fn completed_skill_text(text: &str, skill_name: &str) -> String {
+    if text.starts_with('/') {
+        let token_end = text[1..]
+            .find(char::is_whitespace)
+            .map(|idx| idx + 1)
+            .unwrap_or(text.len());
+        let rest = &text[token_end..];
+        if rest.is_empty() {
+            return format!("/{skill_name} ");
+        }
+        return format!("/{skill_name}{rest}");
+    }
+    format!("/{skill_name} ")
+}
+
 pub(super) fn selected_command_completion(
     first_line: &str,
     command: &CommandItem,
@@ -605,6 +690,7 @@ pub(super) fn command_under_cursor(first_line: &str, cursor: usize) -> Option<(&
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::test_skill_metadata;
     use super::*;
     use crate::app_event::AppEvent;
     use crate::bottom_pane::AppEventSender;
@@ -766,5 +852,104 @@ mod tests {
             InputResult::Command(SlashCommand::Review)
         );
         assert_eq!(composer.draft.textarea.text(), "/review ");
+    }
+
+    #[test]
+    fn skill_slash_command_submits_as_dollar_mention() {
+        let mut composer = test_composer();
+        composer.set_skill_mentions(Some(vec![test_skill_metadata("rustdoc")]));
+        let text = "/rustdoc explain this";
+        composer.draft.textarea.set_text_clearing_elements(text);
+        composer.draft.textarea.set_cursor(text.len());
+        composer.sync_popups();
+
+        assert_eq!(
+            press(&mut composer, KeyCode::Enter),
+            InputResult::Submitted {
+                text: "$rustdoc explain this".to_string(),
+                text_elements: Vec::new(),
+            }
+        );
+        assert!(composer.draft.textarea.is_empty());
+    }
+
+    #[test]
+    fn skill_slash_command_tab_completion_preserves_args() {
+        let mut composer = test_composer();
+        composer.set_skill_mentions(Some(vec![test_skill_metadata("rustdoc")]));
+        let text = "/rust explain this";
+        composer.draft.textarea.set_text_clearing_elements(text);
+        composer.draft.textarea.set_cursor("/rust".len());
+        composer.sync_popups();
+        assert!(matches!(composer.popups.active, ActivePopup::Command(_)));
+
+        assert_eq!(press(&mut composer, KeyCode::Tab), InputResult::None);
+        assert_eq!(composer.draft.textarea.text(), "/rustdoc explain this");
+    }
+
+    #[test]
+    fn skill_slash_command_enter_from_popup_submits() {
+        let mut composer = test_composer();
+        composer.set_skill_mentions(Some(vec![test_skill_metadata("rustdoc")]));
+        composer.draft.textarea.set_text_clearing_elements("/rust");
+        composer.draft.textarea.set_cursor("/rust".len());
+        composer.sync_popups();
+
+        assert_eq!(
+            press(&mut composer, KeyCode::Enter),
+            InputResult::Submitted {
+                text: "$rustdoc".to_string(),
+                text_elements: Vec::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn builtin_command_wins_over_skill_with_same_name() {
+        let mut composer = test_composer();
+        composer.set_skill_mentions(Some(vec![test_skill_metadata("diff")]));
+        composer.draft.textarea.set_text_clearing_elements("/diff");
+        composer.draft.textarea.set_cursor("/diff".len());
+        composer.sync_popups();
+
+        assert_eq!(
+            press(&mut composer, KeyCode::Enter),
+            InputResult::Command(SlashCommand::Diff)
+        );
+    }
+
+    #[test]
+    fn skill_slash_command_queues_for_deferred_parsing() {
+        let mut composer = test_composer();
+        composer.set_skill_mentions(Some(vec![test_skill_metadata("rustdoc")]));
+        composer.set_task_running(/*running*/ true);
+        let text = "/rustdoc explain";
+        composer.draft.textarea.set_text_clearing_elements(text);
+        composer.draft.textarea.set_cursor(text.len());
+        composer.sync_popups();
+
+        assert_eq!(
+            press(&mut composer, KeyCode::Tab),
+            InputResult::Queued {
+                text: text.to_string(),
+                text_elements: Vec::new(),
+                action: QueuedInputAction::ParseSlash,
+                pending_pastes: Vec::new(),
+            }
+        );
+        assert!(composer.draft.textarea.is_empty());
+    }
+
+    #[test]
+    fn unknown_slash_command_is_still_rejected_with_skills_loaded() {
+        let mut composer = test_composer();
+        composer.set_skill_mentions(Some(vec![test_skill_metadata("rustdoc")]));
+        let text = "/rustdoc-but-not-quite";
+        composer.draft.textarea.set_text_clearing_elements(text);
+        composer.draft.textarea.set_cursor(text.len());
+        composer.sync_popups();
+
+        assert_eq!(press(&mut composer, KeyCode::Enter), InputResult::None);
+        assert_eq!(composer.draft.textarea.text(), text);
     }
 }

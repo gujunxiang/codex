@@ -128,6 +128,17 @@ async fn recovery_refresh_stops_after_submission_or_startup_completion() {
             acknowledged("plan-request");
             assert_eq!(take_unsent_text(), None);
         }
+        remember(snapshot("/rustdoc explain"));
+        handed_off(|| snapshot("/rustdoc explain"));
+        submitted(&InputResult::Queued {
+            text: "/rustdoc explain".into(),
+            text_elements: Vec::new(),
+            action: crate::bottom_pane::QueuedInputAction::ParseSlash,
+            pending_pastes: Vec::new(),
+        });
+        bind_submission("$rustdoc explain", "skill-request");
+        acknowledged("skill-request");
+        assert_eq!(take_unsent_text(), None);
         handed_off(|| panic!("completed startup must not retain input"));
         refresh_after_handoff(|| panic!("completed startup must not copy edits"));
         assert_eq!(take_unsent_text(), None);

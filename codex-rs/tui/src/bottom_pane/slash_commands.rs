@@ -5,6 +5,8 @@
 //! and ensures they stay in sync.
 use std::str::FromStr;
 
+use codex_app_server_protocol::SkillMetadata;
+
 use crate::slash_command::SlashCommand;
 use crate::slash_command::built_in_slash_commands;
 
@@ -146,6 +148,46 @@ pub(crate) fn find_slash_command(
                 .map(SlashCommandItem::ServiceTier)
         })
         .flatten()
+}
+
+/// Whether a skill can be addressed as a single `$`/`/` command token.
+///
+/// Mirrors the backend mention token characters so we never advertise a slash
+/// command that cannot round-trip through `$skill-name`.
+pub(crate) fn is_slash_skill_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b':'))
+}
+
+/// Resolve a slash-command name to an enabled skill.
+///
+/// Names match exactly, mirroring `$skill-name` mention lookup, and built-in
+/// commands always take precedence (callers check those first).
+pub(crate) fn find_enabled_skill<'a>(
+    name: &str,
+    skills: Option<&'a [SkillMetadata]>,
+) -> Option<&'a SkillMetadata> {
+    if !is_slash_skill_name(name) {
+        return None;
+    }
+    skills?
+        .iter()
+        .find(|skill| skill.enabled && skill.name == name)
+}
+
+/// Whether `name` is a prefix of any enabled skill command.
+pub(crate) fn has_skill_prefix(name: &str, skills: Option<&[SkillMetadata]>) -> bool {
+    let filter = name.to_lowercase();
+    skills.is_some_and(|skills| {
+        skills.iter().any(|skill| {
+            is_slash_skill_name(&skill.name)
+                && SlashCommand::from_str(&skill.name).is_err()
+                && skill.enabled
+                && skill.name.to_lowercase().starts_with(&filter)
+        })
+    })
 }
 
 pub(crate) fn has_slash_command_prefix(

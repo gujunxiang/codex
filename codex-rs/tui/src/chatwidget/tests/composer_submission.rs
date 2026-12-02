@@ -1322,6 +1322,72 @@ async fn submission_prefers_selected_duplicate_skill_path() {
 }
 
 #[tokio::test]
+async fn slash_skill_command_submits_skill_input() {
+    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+
+    let thread_id = ThreadId::new();
+    let rollout_file = NamedTempFile::new().unwrap();
+    let configured = crate::session_state::ThreadSessionState {
+        read_only_history: false,
+        thread_settings_confirmed: true,
+        confirmed_permissions: None,
+        primary_environment_cwd: None,
+        daybreak_enabled: false,
+        windows_sandbox_host: crate::app::WindowsSandboxHost::Local,
+        thread_id,
+        forked_from_id: None,
+        fork_parent_title: None,
+        thread_name: None,
+        model: "test-model".to_string(),
+        model_provider_id: "test-provider".to_string(),
+        service_tier: None,
+        approval_policy: AskForApproval::Never,
+        approvals_reviewer: ApprovalsReviewer::User,
+        permission_profile: PermissionProfile::read_only(),
+        active_permission_profile: None,
+        cwd: test_path_buf("/home/user/project").abs().into(),
+        runtime_workspace_roots: Vec::new(),
+        instruction_source_paths: Vec::new(),
+        reasoning_effort: Some(ReasoningEffortConfig::default()),
+        collaboration_mode: None,
+        message_history: None,
+        network_proxy: None,
+        rollout_path: Some(rollout_file.path().to_path_buf()),
+    };
+    chat.handle_thread_session(configured);
+
+    chat.set_skills(Some(vec![SkillMetadata {
+        name: "slash-skill".to_string(),
+        description: "Slash skill".to_string(),
+        short_description: None,
+        interface: None,
+        dependencies: None,
+        path: test_path_buf("/tmp/slash-skill/SKILL.md").abs().into(),
+        scope: crate::test_support::skill_scope_user(),
+        enabled: true,
+        plugin_id: None,
+    }]));
+
+    chat.bottom_pane
+        .set_composer_text("/slash-skill please".to_string(), Vec::new(), Vec::new());
+    chat.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+    let Op::UserTurn { items, .. } = next_submit_op(&mut op_rx) else {
+        panic!("expected Op::UserTurn");
+    };
+    assert!(
+        items
+            .iter()
+            .any(|item| matches!(item, UserInput::Skill { name, .. } if name == "slash-skill"))
+    );
+    assert!(
+        items.iter().any(
+            |item| matches!(item, UserInput::Text { text, .. } if text == "$slash-skill please")
+        )
+    );
+}
+
+#[tokio::test]
 async fn plugin_mention_does_not_suppress_same_name_skill() {
     let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.thread_id = Some(ThreadId::new());

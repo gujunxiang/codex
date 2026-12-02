@@ -41,6 +41,8 @@
 //! Confirmed `$` selections and dispatched slash commands rank future matches within each
 //! tier using separate rolling usage windows.
 //! A cached plugin skill keeps its ranking when its installed version changes.
+//! A leading `/skill-name` with no matching built-in command submits as the `$skill-name` mention,
+//! and the slash-command menu offers matching skills after built-ins.
 //!
 //! Ordinary prompt undo records the complete draft before each edit. Contiguous typing shares a
 //! step until a pause or cursor move; consecutive Backspaces share their own step until a pause
@@ -769,6 +771,7 @@ impl ChatComposer {
             self.draft.is_bash_mode,
             self.builtin_command_flags(),
             &self.service_tier_commands,
+            self.skills.as_deref(),
         )
     }
 
@@ -3226,6 +3229,17 @@ impl ChatComposer {
             return None;
         }
 
+        // `/skill-name` is an alias for the `$skill-name` mention. Rewriting in place keeps
+        // the text length (and therefore every text-element range) unchanged.
+        let submit_as_skill = slash_validation == SlashValidation::Immediate
+            && self
+                .slash_input()
+                .skill_command_for_text(&text, input_starts_with_space)
+                .is_some();
+        if submit_as_skill {
+            text.replace_range(0..1, "$");
+        }
+
         let actual_chars = text.chars().count();
         if actual_chars > MAX_USER_INPUT_TEXT_CHARS {
             let message = user_input_too_large_message(actual_chars);
@@ -3264,7 +3278,9 @@ impl ChatComposer {
             let preserve_literal_paste = self.slash_commands_enabled()
                 && text.starts_with('!')
                 && !original_input.trim_start().starts_with('!');
-            let (history_text, history_text_elements) = if preserve_literal_paste {
+            // Recall the typed `/skill-name` form rather than the internal `$skill-name` rewrite.
+            let (history_text, history_text_elements) = if preserve_literal_paste || submit_as_skill
+            {
                 let history_text = original_input.trim().to_string();
                 let history_text_elements = Self::trim_text_elements(
                     &original_input,
@@ -9571,6 +9587,9 @@ mod tests {
                     Some(CommandItem::Builtin(cmd)) => assert_eq!(cmd.command(), expected),
                     Some(CommandItem::ServiceTier(command)) => {
                         panic!("expected {expected} command, got service tier {command:?}")
+                    }
+                    Some(CommandItem::Skill(skill)) => {
+                        panic!("expected {expected} command, got skill {skill:?}")
                     }
                     None => panic!("no selected command for '{input}'"),
                 },

@@ -1,6 +1,8 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::str::FromStr;
 
+use codex_app_server_protocol::SkillMetadata;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::widgets::WidgetRef;
@@ -18,6 +20,7 @@ use super::slash_commands::CommandMatch;
 use super::slash_commands::ServiceTierCommand;
 use super::slash_commands::SlashCommandItem;
 use super::slash_commands::commands_for_popup;
+use super::slash_commands::is_slash_skill_name;
 use super::slash_commands::match_command_name;
 use crate::slash_command::SlashCommand;
 
@@ -34,16 +37,19 @@ const COMMAND_COLUMN_WIDTH: ColumnWidthConfig = ColumnWidthConfig::new(
 );
 
 /// A selectable item in the popup.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CommandItem {
     Builtin(SlashCommand),
     ServiceTier(ServiceTierCommand),
+    /// An enabled skill, invoked as `/name`.
+    Skill(SkillMetadata),
 }
 
 pub(crate) struct CommandPopup {
     disconnected: bool,
     command_filter: Option<String>,
     commands: Vec<CommandItem>,
+    skills: Vec<SkillMetadata>,
     side_conversation_active: bool,
     state: ScrollState,
     daybreak_command_description: Option<&'static str>,
@@ -121,10 +127,22 @@ impl CommandPopup {
             disconnected: flags.disconnected,
             command_filter: None,
             commands,
+            skills: Vec::new(),
             side_conversation_active: flags.side_conversation_active,
             state: ScrollState::new(),
             daybreak_command_description: flags.daybreak_command_description,
         }
+    }
+
+    /// Attach the enabled skills that should be offered after built-in commands.
+    pub(crate) fn with_skills(mut self, skills: Option<&[SkillMetadata]>) -> Self {
+        self.skills = skills
+            .into_iter()
+            .flatten()
+            .filter(|skill| skill.enabled && is_slash_skill_name(&skill.name))
+            .cloned()
+            .collect();
+        self
     }
 
     /// Changing availability can reorder or hide rows. Never retarget a pending Enter.
@@ -213,7 +231,35 @@ impl CommandPopup {
             matches.push((command.clone(), Some((0..filter_chars).collect())));
         }
 
+        // Skills only appear once the user narrows the filter, so the default `/` menu
+        // stays focused on built-in commands. Built-ins win name collisions, and exact
+        // matches (built-in or skill) stay ahead of prefix matches.
+        let mut skill_exact = Vec::new();
+        let mut skill_prefix = Vec::new();
+        for skill in &self.skills {
+            // Never shadow a built-in or any of its aliases.
+            if SlashCommand::from_str(&skill.name).is_ok()
+                || self
+                    .commands
+                    .iter()
+                    .any(|command| command.command().eq_ignore_ascii_case(&skill.name))
+            {
+                continue;
+            }
+            let matches = match match_command_name(&skill.name, &filter_lower) {
+                Some(CommandMatch::Exact) => &mut skill_exact,
+                Some(CommandMatch::Prefix) => &mut skill_prefix,
+                None => continue,
+            };
+            matches.push((
+                CommandItem::Skill(skill.clone()),
+                Some((0..filter_chars).collect()),
+            ));
+        }
+        out.extend(skill_exact);
         out.extend(prefix);
+        out.extend(skill_prefix);
+
         if self.side_conversation_active || self.disconnected {
             out.sort_by_key(|(item, _)| self.unavailable_reason(item).is_some());
         }
@@ -309,14 +355,21 @@ impl CommandPopup {
     }
 
     fn unavailable_reason(&self, item: &CommandItem) -> Option<&'static str> {
-        if self.disconnected
-            && !matches!(item, CommandItem::Builtin(cmd) if cmd.available_when_disconnected())
-        {
+        // Skills are submitted like ordinary prompts, so they stay available inside side
+        // conversations, but restricted offline recovery only permits built-ins.
+        let available_when_disconnected = match item {
+            CommandItem::Builtin(cmd) => cmd.available_when_disconnected(),
+            CommandItem::Skill(_) | CommandItem::ServiceTier(_) => false,
+        };
+        if self.disconnected && !available_when_disconnected {
             return Some("requires a server connection");
         }
-        if self.side_conversation_active
-            && !matches!(item, CommandItem::Builtin(cmd) if cmd.available_in_side_conversation())
-        {
+        let available_in_side_conversation = match item {
+            CommandItem::Builtin(cmd) => cmd.available_in_side_conversation(),
+            CommandItem::Skill(_) => true,
+            CommandItem::ServiceTier(_) => false,
+        };
+        if self.side_conversation_active && !available_in_side_conversation {
             return Some("not available in a side conversation");
         }
         None
@@ -328,6 +381,7 @@ impl CommandItem {
         match self {
             Self::Builtin(cmd) => cmd.command(),
             Self::ServiceTier(command) => &command.name,
+            Self::Skill(skill) => &skill.name,
         }
     }
 
@@ -335,6 +389,12 @@ impl CommandItem {
         match self {
             Self::Builtin(cmd) => cmd.description(),
             Self::ServiceTier(command) => &command.description,
+            Self::Skill(skill) => skill
+                .interface
+                .as_ref()
+                .and_then(|interface| interface.short_description.as_deref())
+                .or(skill.short_description.as_deref())
+                .unwrap_or(&skill.description),
         }
     }
 }
@@ -409,7 +469,7 @@ mod tests {
         let matches = popup.filtered_items();
         let has_init = matches.iter().any(|item| match item {
             CommandItem::Builtin(cmd) => cmd.command() == "init",
-            CommandItem::ServiceTier(_) => false,
+            CommandItem::ServiceTier(_) | CommandItem::Skill(_) => false,
         });
         assert!(
             has_init,
@@ -430,6 +490,9 @@ mod tests {
             Some(CommandItem::ServiceTier(command)) => {
                 panic!("expected init command, got service tier {command:?}")
             }
+            Some(CommandItem::Skill(skill)) => {
+                panic!("expected init command, got skill {skill:?}")
+            }
             None => panic!("expected a selected command for exact match"),
         }
     }
@@ -443,6 +506,9 @@ mod tests {
             Some(CommandItem::Builtin(cmd)) => assert_eq!(cmd.command(), "model"),
             Some(CommandItem::ServiceTier(command)) => {
                 panic!("expected model command, got service tier {command:?}")
+            }
+            Some(CommandItem::Skill(skill)) => {
+                panic!("expected model command, got skill {skill:?}")
             }
             None => panic!("expected at least one match for '/mo'"),
         }
@@ -537,6 +603,7 @@ mod tests {
             .map(|item| match item {
                 CommandItem::Builtin(cmd) => cmd.command().to_string(),
                 CommandItem::ServiceTier(command) => command.name,
+                CommandItem::Skill(skill) => skill.name,
             })
             .collect();
         assert_eq!(
@@ -605,6 +672,7 @@ mod tests {
             .map(|item| match item {
                 CommandItem::Builtin(cmd) => cmd.command().to_string(),
                 CommandItem::ServiceTier(command) => command.name,
+                CommandItem::Skill(skill) => skill.name,
             })
             .collect();
         assert!(
@@ -708,6 +776,7 @@ mod tests {
             .map(|item| match item {
                 CommandItem::Builtin(cmd) => cmd.command().to_string(),
                 CommandItem::ServiceTier(command) => command.name,
+                CommandItem::Skill(skill) => skill.name,
             })
             .collect();
         assert!(
@@ -755,6 +824,7 @@ mod tests {
             .map(|item| match item {
                 CommandItem::Builtin(cmd) => cmd.command().to_string(),
                 CommandItem::ServiceTier(command) => command.name,
+                CommandItem::Skill(skill) => skill.name,
             })
             .collect();
 

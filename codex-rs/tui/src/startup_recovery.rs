@@ -112,8 +112,14 @@ pub(crate) fn bind_submission(text: &str, client_id: &str) {
                 &draft.snapshot.pending_pastes,
             )
             .0;
-            // /plan submits its arguments while recovery retains the original command.
+            // /plan submits its arguments while recovery retains the original command, and
+            // /skill-name submits as the equivalent `$skill-name` mention.
+            let slash_mention_rewrite = expanded.strip_prefix('/').is_some_and(|expanded_rest| {
+                text.strip_prefix('$')
+                    .is_some_and(|submitted_rest| submitted_rest == expanded_rest)
+            });
             if expanded == text
+                || slash_mention_rewrite
                 || crate::bottom_pane::prompt_args::parse_slash_name(&expanded)
                     .is_some_and(|(name, args, _)| name == "plan" && args.trim() == text)
             {

@@ -313,6 +313,50 @@ async fn queued_slash_review_with_args_dispatches_after_active_turn() {
 }
 
 #[tokio::test]
+async fn queued_slash_skill_dispatches_as_mention_after_active_turn() {
+    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+    chat.thread_id = Some(ThreadId::new());
+    chat.set_skills(Some(vec![SkillMetadata {
+        name: "slash-skill".to_string(),
+        description: "Slash skill".to_string(),
+        short_description: None,
+        interface: None,
+        dependencies: None,
+        path: test_path_buf("/tmp/slash-skill/SKILL.md").abs().into(),
+        scope: crate::test_support::skill_scope_user(),
+        enabled: true,
+        plugin_id: None,
+    }]));
+    handle_turn_started(&mut chat, "turn-1");
+
+    queue_composer_text_with_tab(&mut chat, "/slash-skill please");
+    assert_eq!(
+        chat.input_queue
+            .queued_user_messages
+            .front()
+            .unwrap()
+            .action,
+        QueuedInputAction::ParseSlash
+    );
+
+    complete_turn_with_message(&mut chat, "turn-1", Some("done"));
+
+    let Op::UserTurn { items, .. } = next_submit_op(&mut op_rx) else {
+        panic!("expected Op::UserTurn");
+    };
+    assert!(
+        items
+            .iter()
+            .any(|item| matches!(item, UserInput::Skill { name, .. } if name == "slash-skill"))
+    );
+    assert!(
+        items.iter().any(
+            |item| matches!(item, UserInput::Text { text, .. } if text == "$slash-skill please")
+        )
+    );
+}
+
+#[tokio::test]
 async fn queued_slash_review_with_args_restores_for_edit() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.thread_id = Some(ThreadId::new());

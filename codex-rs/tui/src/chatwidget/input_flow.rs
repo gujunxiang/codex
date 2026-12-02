@@ -9,6 +9,7 @@
 use super::*;
 use crate::bottom_pane::prompt_args::parse_slash_name;
 use crate::bottom_pane::slash_commands::SlashCommandItem;
+use crate::bottom_pane::slash_commands::find_enabled_skill;
 use crate::bottom_pane::slash_commands::find_slash_command;
 
 impl ChatWidget {
@@ -195,6 +196,11 @@ impl ChatWidget {
             let queued_slash_prompt = action == QueuedInputAction::ParseSlash
                 && parse_slash_name(&user_message.text).is_none_or(|(name, args, _)| {
                     if name.contains('/') {
+                        return true;
+                    }
+                    if find_enabled_skill(name, self.bottom_pane.skills().map(Vec::as_slice))
+                        .is_some()
+                    {
                         return true;
                     }
                     !args.trim().is_empty()
