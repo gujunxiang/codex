@@ -2845,6 +2845,7 @@ dependencies = [
  "codex-code-mode-runtime",
  "codex-core",
  "codex-http-client",
+ "codex-otel",
  "codex-plugin-host",
  "codex-protocol",
  "codex-utils-cargo-bin",
