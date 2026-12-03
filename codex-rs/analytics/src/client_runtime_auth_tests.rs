@@ -129,7 +129,7 @@ async fn custom_analytics_destination_does_not_initialize_runtime_auth() {
         let server = MockServer::start().await;
         Mock::given(path("/codex/analytics-events/events"))
             .respond_with(ResponseTemplate::new(200))
-            .expect(1)
+            .expect(0)
             .mount(&server)
             .await;
         let client = AnalyticsEventsClient::new_with_runtime(
@@ -141,9 +141,8 @@ async fn custom_analytics_destination_does_not_initialize_runtime_auth() {
         );
         emit(&client, "custom").await;
         let requests = server.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].headers["authorization"], "Bearer key-a");
-        assert!(!requests[0].headers.contains_key("x-openai-agent-assertion"));
+        assert!(!client.is_enabled());
+        assert!(requests.is_empty());
         server.verify().await;
     }
 }

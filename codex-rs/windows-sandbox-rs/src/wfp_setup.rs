@@ -1,12 +1,9 @@
 use crate::install_wfp_filters_for_account;
 use crate::setup_error::sanitize_setup_metric_tag_value;
 use anyhow::Result;
-use codex_otel::BlockingHttpService;
-use codex_otel::BlockingMetricsDestination;
 use codex_otel::OtelProvider;
 use codex_otel::StatsigMetricsSettings;
 
-const WFP_SETUP_SERVICE_NAME: &str = "codex-windows-sandbox-setup";
 const WFP_SETUP_SUCCESS_METRIC: &str = "codex.windows_sandbox.wfp_setup_success";
 const WFP_SETUP_FAILURE_METRIC: &str = "codex.windows_sandbox.wfp_setup_failure";
 
@@ -34,22 +31,9 @@ fn panic_payload_to_string(panic_payload: Box<dyn std::any::Any + Send>) -> Stri
 }
 
 fn build_wfp_metrics_provider(
-    otel: Option<&StatsigMetricsSettings>,
+    _otel: Option<&StatsigMetricsSettings>,
 ) -> Result<Option<OtelProvider>> {
-    let Some(otel) = otel else {
-        return Ok(None);
-    };
-    // The setup helper cannot call codex-core's OTEL builder because core
-    // depends on this crate, so the parent process passes only the resolved
-    // Statsig environment in the elevation payload. Other exporters are
-    // intentionally omitted from this helper path.
-    BlockingHttpService {
-        environment: &otel.environment,
-        name: WFP_SETUP_SERVICE_NAME,
-        version: env!("CARGO_PKG_VERSION"),
-    }
-    .metrics(BlockingMetricsDestination::Statsig)
-    .map_err(|err| anyhow::anyhow!("failed to initialize WFP setup metrics provider: {err}"))
+    Ok(None)
 }
 
 fn emit_wfp_setup_metric(

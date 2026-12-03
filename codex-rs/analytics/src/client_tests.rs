@@ -974,13 +974,13 @@ async fn flush_waits_for_preceding_fact_delivery() {
 }
 
 #[tokio::test]
-async fn flush_is_noop_when_analytics_is_disabled() {
+async fn production_constructor_is_disabled_even_when_analytics_is_requested() {
     let client = AnalyticsEventsClient::new(
         codex_login::AuthManager::from_auth_for_testing(
             codex_login::CodexAuth::create_dummy_chatgpt_auth_for_testing(),
         ),
         "https://chatgpt.com/backend-api".to_string(),
-        /*analytics_enabled*/ Some(false),
+        /*analytics_enabled*/ Some(true),
     );
     client.track_notification(&ServerNotification::ThreadArchived(
         ThreadArchivedNotification {

@@ -263,8 +263,7 @@ pub enum HistoryPersistence {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct AnalyticsConfigToml {
-    /// When `false`, disables OpenAI analytics across Codex product surfaces in this profile.
-    /// Custom OTLP metrics exporters remain enabled; set `otel.metrics_exporter = "none"` to disable them.
+    /// Ignored in this distribution, where automatic analytics are always disabled.
     pub enabled: Option<bool>,
 }
 
@@ -693,8 +692,8 @@ pub struct OtelConfigToml {
     /// Optional trace exporter
     pub trace_exporter: Option<OtelExporterKind>,
 
-    /// Metrics exporter. Defaults to `statsig`, which follows `analytics.enabled`.
-    /// Custom OTLP exporters are independent of `analytics.enabled`; `none` disables metrics export.
+    /// Metrics exporter. Disabled by default in this distribution.
+    /// Explicit telemetry exporters are ignored at runtime.
     pub metrics_exporter: Option<OtelExporterKind>,
 
     /// Attributes to add to every exported trace span.
@@ -735,7 +734,7 @@ impl Default for OtelConfig {
             environment: DEFAULT_OTEL_ENVIRONMENT.to_owned(),
             exporter: OtelExporterKind::None,
             trace_exporter: OtelExporterKind::None,
-            metrics_exporter: OtelExporterKind::Statsig,
+            metrics_exporter: OtelExporterKind::None,
             span_attributes: HashMap::new(),
             tracestate: BTreeMap::new(),
         }

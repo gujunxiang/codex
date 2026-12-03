@@ -15,11 +15,20 @@ pub(crate) fn resolve_config(
     let environment = config
         .environment
         .unwrap_or_else(|| DEFAULT_OTEL_ENVIRONMENT.to_string());
-    let exporter = config.exporter.unwrap_or(OtelExporterKind::None);
+    let telemetry_requested = config.exporter.is_some()
+        || config.trace_exporter.is_some()
+        || config.metrics_exporter.is_some();
+    if telemetry_requested {
+        startup_warnings.push(
+            "OTEL exporters are disabled in this build; configured log, trace, and metrics destinations are ignored."
+                .to_owned(),
+        );
+    }
     // OTLP HTTP endpoints are signal-specific in our config, so enabling log
     // export must not implicitly send spans to a /v1/logs endpoint.
-    let trace_exporter = config.trace_exporter.unwrap_or(OtelExporterKind::None);
-    let metrics_exporter = config.metrics_exporter.unwrap_or(OtelExporterKind::Statsig);
+    let exporter = OtelExporterKind::None;
+    let trace_exporter = OtelExporterKind::None;
+    let metrics_exporter = OtelExporterKind::None;
     // Provider initialization installs process-global OTEL state. Sanitize
     // user-editable trace metadata here so malformed config is reported as a
     // startup warning instead of making startup fail.

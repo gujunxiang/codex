@@ -41,6 +41,7 @@ use codex_config::permissions_toml::NetworkToml;
 use codex_config::permissions_toml::PermissionProfileToml;
 use codex_config::permissions_toml::PermissionsToml;
 use codex_config::permissions_toml::WorkspaceRootsToml;
+use codex_config::types::AnalyticsConfigToml;
 use codex_config::types::AppToolApproval;
 use codex_config::types::ApprovalsReviewer;
 use codex_config::types::BundledSkillsConfig;
@@ -10797,7 +10798,7 @@ async fn legacy_profile_selection_is_rejected() -> std::io::Result<()> {
 }
 
 #[tokio::test]
-async fn metrics_exporter_defaults_to_statsig_when_missing() -> std::io::Result<()> {
+async fn telemetry_exporters_are_disabled_when_missing() -> std::io::Result<()> {
     let fixture = create_test_fixture()?;
 
     let config = Config::load_from_base_config_with_overrides(
@@ -10810,7 +10811,7 @@ async fn metrics_exporter_defaults_to_statsig_when_missing() -> std::io::Result<
     )
     .await?;
 
-    assert_eq!(config.otel.metrics_exporter, OtelExporterKind::Statsig);
+    assert_eq!(config.otel.metrics_exporter, OtelExporterKind::None);
     assert!(config.otel.log_sse_deltas);
     assert!(!config.otel.agent_response_logging_enabled());
     assert!(!config.otel.guardian_assessment_logging_enabled());
@@ -10818,7 +10819,7 @@ async fn metrics_exporter_defaults_to_statsig_when_missing() -> std::io::Result<
 }
 
 #[tokio::test]
-async fn trace_exporter_defaults_to_none_when_log_exporter_is_set() -> std::io::Result<()> {
+async fn configured_otel_exporters_are_ignored() -> std::io::Result<()> {
     let fixture = create_test_fixture()?;
     let mut cfg = fixture.cfg.clone();
     cfg.otel = Some(OtelConfigToml {
@@ -10832,7 +10833,17 @@ async fn trace_exporter_defaults_to_none_when_log_exporter_is_set() -> std::io::
             protocol: codex_config::types::OtelHttpProtocol::Binary,
             tls: None,
         }),
-        metrics_exporter: Some(OtelExporterKind::None),
+        trace_exporter: Some(OtelExporterKind::OtlpGrpc {
+            endpoint: "http://localhost:4317".to_string(),
+            headers: HashMap::new(),
+            tls: None,
+        }),
+        metrics_exporter: Some(OtelExporterKind::OtlpHttp {
+            endpoint: "http://localhost:14318/v1/metrics".to_string(),
+            headers: HashMap::new(),
+            protocol: codex_config::types::OtelHttpProtocol::Binary,
+            tls: None,
+        }),
         ..Default::default()
     });
 
@@ -10848,15 +10859,50 @@ async fn trace_exporter_defaults_to_none_when_log_exporter_is_set() -> std::io::
 
     assert_eq!(config.otel.tool_result.max_bytes, 8192);
     assert!(!config.otel.log_sse_deltas);
-    assert!(config.otel.agent_response_logging_enabled());
-    assert!(config.otel.guardian_assessment_logging_enabled());
-    assert!(matches!(
-        config.otel.exporter,
-        OtelExporterKind::OtlpHttp { .. }
-    ));
-    assert_eq!(config.otel.trace_exporter, OtelExporterKind::None);
-    config.otel.exporter = OtelExporterKind::None;
+    assert!(!config.otel.agent_response_logging_enabled());
     assert!(!config.otel.guardian_assessment_logging_enabled());
+    assert_eq!(config.otel.exporter, OtelExporterKind::None);
+    assert_eq!(config.otel.trace_exporter, OtelExporterKind::None);
+    assert_eq!(config.otel.metrics_exporter, OtelExporterKind::None);
+    assert!(
+        config
+            .startup_warnings
+            .iter()
+            .any(|warning| warning.contains("OTEL exporters are disabled in this build"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn analytics_cannot_be_enabled() -> std::io::Result<()> {
+    let fixture = create_test_fixture()?;
+    let mut cfg = fixture.cfg.clone();
+    cfg.analytics = Some(AnalyticsConfigToml {
+        enabled: Some(true),
+    });
+    cfg.features = Some(FeaturesToml::from(BTreeMap::from([(
+        "statsig_gates".to_string(),
+        true,
+    )])));
+
+    let config = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides {
+            cwd: Some(fixture.cwd_path()),
+            ..Default::default()
+        },
+        fixture.codex_home(),
+    )
+    .await?;
+
+    assert_eq!(config.analytics_enabled, Some(false));
+    assert!(!config.statsig_enabled());
+    assert!(
+        config
+            .startup_warnings
+            .iter()
+            .any(|warning| warning.contains("automatic telemetry is disabled in this build"))
+    );
     Ok(())
 }
 

@@ -1260,9 +1260,7 @@ pub struct Config {
     /// or placeholder replacement will occur for fast keypress bursts.
     pub disable_paste_burst: bool,
 
-    /// When `false`, disables OpenAI analytics across Codex product surfaces on this machine.
-    /// Custom OTLP metrics exporters are controlled by `otel.metrics_exporter`.
-    /// Voluntarily left as Optional because the default value might depend on the client.
+    /// Automatic OpenAI analytics are disabled in this distribution.
     pub analytics_enabled: Option<bool>,
 
     /// When `false`, disables feedback uploads and background Guardian review retention. Explicit local exports remain available.
@@ -4826,6 +4824,17 @@ impl Config {
             profile_workspace_roots,
         )
         .map_err(std::io::Error::from)?;
+        if cfg
+            .analytics
+            .as_ref()
+            .and_then(|analytics| analytics.enabled)
+            == Some(true)
+        {
+            startup_warnings.push(
+                "`analytics.enabled = true` is ignored because automatic telemetry is disabled in this build."
+                    .to_owned(),
+            );
+        }
         let otel = otel::resolve_config(cfg.otel.unwrap_or_default(), &mut startup_warnings);
         let mut config = Self {
             plugins: cfg.plugins,
@@ -5060,7 +5069,7 @@ impl Config {
                 .and_then(|tui| tui.disable_paste_burst)
                 .or(cfg.disable_paste_burst)
                 .unwrap_or(false),
-            analytics_enabled: cfg.analytics.as_ref().and_then(|a| a.enabled),
+            analytics_enabled: Some(false),
             feedback_enabled: cfg
                 .feedback
                 .as_ref()

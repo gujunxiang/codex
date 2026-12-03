@@ -655,7 +655,7 @@ async fn multi_agent_v2_tools_emit_collaborator_analytics() -> Result<()> {
 }
 
 #[tokio::test]
-async fn metrics_exporters_respect_analytics_preferences() -> Result<()> {
+async fn metrics_exporters_cannot_be_enabled() -> Result<()> {
     let codex_home = TempDir::new()?;
     let mut config = ConfigBuilder::default()
         .codex_home(codex_home.path().to_path_buf())
@@ -680,15 +680,6 @@ async fn metrics_exporters_respect_analytics_preferences() -> Result<()> {
         for analytics_enabled in [None, Some(false), Some(true)] {
             config.analytics_enabled = analytics_enabled;
             for default_analytics_enabled in [false, true] {
-                let expected_metrics = match config.otel.metrics_exporter {
-                    OtelExporterKind::None => false,
-                    // The built-in exporter is disabled in debug builds even with consent.
-                    OtelExporterKind::Statsig => {
-                        !cfg!(debug_assertions)
-                            && analytics_enabled.unwrap_or(default_analytics_enabled)
-                    }
-                    OtelExporterKind::OtlpHttp { .. } | OtelExporterKind::OtlpGrpc { .. } => true,
-                };
                 let provider = codex_core::otel_init::build_provider(
                     &config,
                     SERVICE_VERSION,
@@ -696,25 +687,8 @@ async fn metrics_exporters_respect_analytics_preferences() -> Result<()> {
                     default_analytics_enabled,
                 )
                 .map_err(|err| anyhow::anyhow!(err.to_string()))?;
-                let metrics = provider.as_ref().and_then(|otel| otel.metrics());
-                let metrics_enabled = metrics.is_some();
-                // Exercise the nonempty export path that concurrent tests can
-                // trigger through process-global metrics.
-                let record_result = metrics
-                    .map(|metrics| {
-                        metrics.counter("codex.test.analytics_preferences", /*inc*/ 1, &[])
-                    })
-                    .transpose();
-                if let Some(provider) = provider {
-                    // Keep Tokio running while the gRPC exporter flushes; a
-                    // synchronous drop can deadlock this current-thread runtime.
-                    provider
-                        .shutdown_with_timeout(Duration::from_secs(/*secs*/ 5))
-                        .await?;
-                }
-                record_result?;
-                assert_eq!(
-                    metrics_enabled, expected_metrics,
+                assert!(
+                    provider.is_none(),
                     "exporter={:?}, analytics={analytics_enabled:?}, default={default_analytics_enabled}",
                     config.otel.metrics_exporter,
                 );
