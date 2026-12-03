@@ -171,6 +171,9 @@ jobs:
       id-token: write
     name: Argument comment lint - ${{ matrix.name }}
     # Keep this Bazel job advisory until the public build and cache rollout is verified.
+    # It relies on upstream's Bazel remote cache; without it the Windows job
+    # exceeds the timeout on hosted runners, so forks skip it.
+    if: github.repository == 'openai/codex'
     continue-on-error: true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
