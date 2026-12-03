@@ -29,7 +29,8 @@ jobs:
             runner: macos-15-intel
             target: x86_64-apple-darwin
           - os: macos
-            runner: macos-15
+            # Cross-compile: macOS arm64 hosted runners are often unavailable.
+            runner: macos-15-intel
             target: aarch64-apple-darwin
           - os: windows
             runner: windows-latest
@@ -54,6 +55,8 @@ jobs:
             binutils pkg-config libcap-dev
 
       - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: ./.github/actions/setup-rusty-v8
         with:
