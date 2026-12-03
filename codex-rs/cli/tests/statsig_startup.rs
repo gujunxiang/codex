@@ -30,7 +30,7 @@ async fn harness_startup_requests_statsig_evaluations() -> Result<()> {
         );
         return Ok(());
     }
-    let binary = cargo_bin("codex")?;
+    let binary = cargo_bin("konex")?;
     let server = MockServer::start().await;
     mount_workspace_routing(&server).await;
     let registration = ResponseTemplate::new(200).set_body_json(json!({

@@ -34,7 +34,7 @@ fn startup_color_reply_started_after_probe_preserves_input() -> Result<()> {
 fn startup_color_reply_consumed_inside_paste_does_not_delay_escape() -> Result<()> {
     let repo_root = codex_utils_cargo_bin::repo_root()?;
     let codex = codex_utils_cargo_bin::cargo_bin("codex-tui")
-        .or_else(|_| codex_utils_cargo_bin::cargo_bin("codex"))?;
+        .or_else(|_| codex_utils_cargo_bin::cargo_bin("konex"))?;
     let home = tempfile::tempdir()?;
     write_test_config_with_bundled_models(home.path(), &repo_root)?;
     let mut terminal = PtyCodex::start_binary(
@@ -98,7 +98,7 @@ fn startup_color_reply_consumed_inside_paste_does_not_delay_escape() -> Result<(
 fn check_split_color_reply(continuation: Continuation) -> Result<()> {
     let repo_root = codex_utils_cargo_bin::repo_root()?;
     let codex = codex_utils_cargo_bin::cargo_bin("codex-tui")
-        .or_else(|_| codex_utils_cargo_bin::cargo_bin("codex"))?;
+        .or_else(|_| codex_utils_cargo_bin::cargo_bin("konex"))?;
     let slots: &[u8] = if matches!(continuation, Continuation::EntirelyLate) {
         &[10, 11]
     } else {

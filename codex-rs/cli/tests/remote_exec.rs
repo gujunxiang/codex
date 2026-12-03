@@ -28,7 +28,7 @@ use tokio::time::timeout;
 async fn remote_exec_forwards_model_and_effort_and_preserves_omitted_settings() -> Result<()> {
     // Keep the control socket below macOS's Unix socket path limit.
     let server_home = tempfile::tempdir_in("/tmp")?;
-    let codex = codex_utils_cargo_bin::cargo_bin("codex")?;
+    let codex = codex_utils_cargo_bin::cargo_bin("konex")?;
     let mut catalog = codex_models_manager::bundled_models_response()?;
     let template = catalog
         .models
@@ -223,7 +223,7 @@ fn remote_exec_rejects_invalid_or_unrelated_overrides_before_connecting() -> Res
             "does not support config override `approval_policy`",
         ),
     ] {
-        let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+        let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("konex")?)
             .env("CODEX_HOME", home.path())
             .args([
                 "exec",

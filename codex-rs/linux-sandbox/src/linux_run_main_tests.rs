@@ -70,7 +70,7 @@ fn inserts_bwrap_argv0_before_command_separator() {
     let separator = argv.iter().position(|arg| arg == "--").unwrap();
     assert_eq!(
         &argv[separator - 2..],
-        ["--argv0", "codex-linux-sandbox", "--", "/bin/true"]
+        ["--argv0", "konex-linux-sandbox", "--", "/bin/true"]
     );
 }
 

@@ -88,7 +88,7 @@ def build_source_binaries(
     outputs = SourceBuildOutputs(
         entrypoint_bin=resolve_output_path(
             entrypoint_bin,
-            output_dir / variant.entrypoint_name(spec),
+            output_dir / variant.cargo_output_name(spec),
         ),
         code_mode_host_bin=(
             code_mode_host_bin.resolve()

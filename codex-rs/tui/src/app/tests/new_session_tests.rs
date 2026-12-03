@@ -397,7 +397,7 @@ async fn cloud_fresh_session_refreshes_account_without_project_config() -> Resul
             .join("\n");
         insta::allow_duplicates! {
             insta::assert_snapshot!(normalize_snapshot_paths(history).trim(), @"
-            >_ OpenAI Codex (v0.0.0)
+            >_ Konex (v0.0.0)
                  /tmp/project
             ");
         }
@@ -1010,7 +1010,7 @@ async fn replacement_uses_server_defaults_and_preserves_explicit_launch_settings
             let rendered = render_bottom_popup(&app.chat_widget, /*width*/ 140)
                 .replace(&server_config.cwd.display().to_string(), "<PROJECT>");
             insta::assert_snapshot!(rendered, @"
-            › Ask Codex to do anything
+            › Ask Konex to do anything
 
               server-model high · <PROJECT>
               ← for agents · ? for shortcuts

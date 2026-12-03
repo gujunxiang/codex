@@ -30,7 +30,7 @@ use wiremock::matchers::method;
 use wiremock::matchers::path;
 
 fn codex_command(codex_home: &Path) -> Result<assert_cmd::Command> {
-    let mut cmd = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+    let mut cmd = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("konex")?);
     cmd.env("CODEX_HOME", codex_home);
     Ok(cmd)
 }
@@ -456,7 +456,7 @@ fn get_reports_removal_scope_for_profile_servers() -> Result<()> {
               cwd: -
               env: -
               profile settings: <profile file>
-              removal scope: `codex mcp remove` only edits the global config.
+              removal scope: `konex mcp remove` only edits the global config.
             ");
         }
     }

@@ -140,9 +140,13 @@ impl SandboxBackend for Linux<'_> {
     }
 }
 
-/// Basename used when the Codex executable self-invokes as the Linux sandbox
+/// Basename used when the Konex executable self-invokes as the Linux sandbox
 /// helper.
-pub const CODEX_LINUX_SANDBOX_ARG0: &str = "codex-linux-sandbox";
+pub const CODEX_LINUX_SANDBOX_ARG0: &str = "konex-linux-sandbox";
+
+/// Legacy sandbox helper basename retained so existing installs and aliases
+/// created by the previous binary name keep dispatching correctly.
+pub const LEGACY_CODEX_LINUX_SANDBOX_ARG0: &str = "codex-linux-sandbox";
 
 /// Converts the permission profile into the CLI invocation for
 /// `codex-linux-sandbox`.
