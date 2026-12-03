@@ -1075,8 +1075,8 @@ fn plugin_remote_section_error_next_step(label: &str, err: &str) -> &'static str
     {
         "Sign in to ChatGPT, then try loading this section again"
     } else if
-        // The server still emits the upstream `codex` prefix for this error.
-        err.contains("codex plugins are disabled")
+    // The server still emits the upstream `codex` prefix for this error.
+    err.contains("codex plugins are disabled")
         || err.contains("plugin sharing is disabled")
         || err.contains("plugin sharing is not enabled")
         || err.contains("feature disabled")
