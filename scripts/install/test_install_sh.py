@@ -499,7 +499,7 @@ class InstallShTest(unittest.TestCase):
             self.assertEqual(first.returncode, 0, first.stderr)
             oldest = releases / f"{versions[0]}-{target}"
             helper = oldest / "bin/codex-code-mode-host"
-            shutil.copy("/bin/sleep", helper)
+            shutil.copy("/bin/sh", helper)
             if system.sysname == "Darwin":
                 # A copied macOS system binary cannot run with its platform signature.
                 subprocess.run(
@@ -508,8 +508,13 @@ class InstallShTest(unittest.TestCase):
                     capture_output=True,
                 )
             # A helper can outlive its parent CLI; retain its whole release.
-            # Keep argv[0] as "sleep" so multicall coreutils picks the sleep applet.
-            with subprocess.Popen(["sleep", "300"], executable=str(helper)) as running:
+            # Run a copied shell so /proc/<pid>/exe still points at the helper
+            # even when coreutils is a multicall binary.
+            with subprocess.Popen(
+                ["sh", "-c", "read _"],
+                executable=str(helper),
+                stdin=subprocess.PIPE,
+            ) as running:
                 try:
                     second, _ = run_installer_in(
                         root, versions[1], **install_options[versions[1]]
@@ -625,7 +630,9 @@ class InstallShTest(unittest.TestCase):
                         )
                         self.assertEqual(os.read(ready_fd, 128), b"ready\n")
                         with subprocess.Popen(
-                            ["sleep", "300"], executable=str(helper)
+                            ["sh", "-c", "read _"],
+                            executable=str(helper),
+                            stdin=subprocess.PIPE,
                         ) as late_helper:
                             try:
                                 os.write(resume_fd, b"continue\n")
