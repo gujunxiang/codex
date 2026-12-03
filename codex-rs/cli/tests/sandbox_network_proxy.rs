@@ -62,7 +62,7 @@ mode = "full"
     )?;
 
     let url = format!("http://{LOOPBACK}:{port}/");
-    let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+    let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("konex")?)
         .env("CODEX_HOME", codex_home.path())
         .args([
             "sandbox",
@@ -135,7 +135,7 @@ allow_local_binding = false
     )?;
 
     let url = format!("http://{LOOPBACK}:{port}/");
-    let output = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+    let output = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("konex")?)
         .env("CODEX_HOME", codex_home.path())
         .args([
             "sandbox",

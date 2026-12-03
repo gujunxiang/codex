@@ -318,7 +318,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     if cyber_access_program.is_some() {
         match command.as_ref() {
             Some(ExecCommand::Review(_)) => {
-                anyhow::bail!("--cyber-access-program is not supported with `codex exec review`");
+                anyhow::bail!("--cyber-access-program is not supported with `konex exec review`");
             }
             Some(ExecCommand::Fork(args)) if args.prompt.is_none() && prompt.is_none() => {
                 anyhow::bail!("Forking with --cyber-access-program requires a prompt");
@@ -352,10 +352,10 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         }
         match command.as_ref() {
             Some(ExecCommand::Resume(_)) => {
-                anyhow::bail!("--worktree is not supported with `codex exec resume`");
+                anyhow::bail!("--worktree is not supported with `konex exec resume`");
             }
             Some(ExecCommand::Review(_)) => {
-                anyhow::bail!("--worktree is not supported with `codex exec review`");
+                anyhow::bail!("--worktree is not supported with `konex exec review`");
             }
             Some(ExecCommand::Fork(_)) | None => {}
         }
@@ -693,7 +693,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         })
     {
         eprintln!(
-            "warning: Untrusted project-local configuration is disabled. Run `codex exec --trust` to allow project configuration and MCP servers for this and future chats in the project, including MCP commands outside the sandbox. Explicitly untrusted projects must have their trust setting updated first."
+            "warning: Untrusted project-local configuration is disabled. Run `konex exec --trust` to allow project configuration and MCP servers for this and future chats in the project, including MCP commands outside the sandbox. Explicitly untrusted projects must have their trust setting updated first."
         );
     }
     let daybreak_override = cli_kv_overrides

@@ -4,7 +4,8 @@
   "description": "Codex CLI is a coding agent from OpenAI that runs locally on your computer.",
   "license": "Apache-2.0",
   "bin": {
-    "codex": "bin/codex.js"
+    "codex": "bin/codex.js",
+    "konex": "bin/codex.js"
   },
   "type": "module",
   "engines": {

@@ -26,9 +26,9 @@ pub(super) fn background_terminals_blocker(
                             || source.message.contains("unknown method"))) =>
         {
             Some(if features.enabled(Feature::DaemonUpdates) {
-                "The local Codex service cannot check background terminals. Run `codex app-server daemon update`, then restart Codex."
+                "The local Konex service cannot check background terminals. Run `konex app-server daemon update`, then restart Konex."
             } else {
-                "The local Codex service cannot check background terminals. Contact your administrator to update it."
+                "The local Konex service cannot check background terminals. Contact your administrator to update it."
             })
         }
         _ => Some("Active background terminals block /cd."),

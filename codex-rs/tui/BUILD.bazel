@@ -17,7 +17,7 @@ codex_rust_crate(
     },
     extra_binaries = [
         "//codex-rs/bwrap:bwrap",
-        "//codex-rs/cli:codex",
+        "//codex-rs/cli:konex",
         "//codex-rs/linux-sandbox:codex-linux-sandbox",
         "//codex-rs/rmcp-client:test_stdio_server",
     ],

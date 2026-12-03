@@ -824,7 +824,7 @@ async fn add_environment(app_server: &mut TestAppServer, exec_server_url: &str) 
 }
 
 async fn spawn_exec_server(codex_home: &std::path::Path) -> Result<(Child, String)> {
-    let mut child = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+    let mut child = Command::new(codex_utils_cargo_bin::cargo_bin("konex")?)
         .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

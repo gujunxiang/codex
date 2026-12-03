@@ -121,7 +121,7 @@ remote_plugin = true
         r#"otel.exporter={{otlp-http={{endpoint="{}/v1/logs",protocol="json"}}}}"#,
         collector.uri(),
     );
-    let output = Command::new(cargo_bin("codex")?)
+    let output = Command::new(cargo_bin("konex")?)
         .current_dir(home.path())
         .env("CODEX_HOME", home.path())
         .env("HOME", home.path())

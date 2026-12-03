@@ -33,9 +33,14 @@ class TargetSpec:
 
 @dataclass(frozen=True)
 class PackageVariant:
+    """Maps a Cargo binary name to the executable name shipped in the package."""
+
     name: str
     cargo_bin: str
     executable_stem: str
+
+    def cargo_output_name(self, spec: TargetSpec) -> str:
+        return f"{self.cargo_bin}{spec.exe_suffix}"
 
     def entrypoint_name(self, spec: TargetSpec) -> str:
         return f"{self.executable_stem}{spec.exe_suffix}"
@@ -55,7 +60,7 @@ class PackageInputs:
 PACKAGE_VARIANTS: dict[str, PackageVariant] = {
     "codex": PackageVariant(
         name="codex",
-        cargo_bin="codex",
+        cargo_bin="konex",
         executable_stem="codex",
     ),
     "codex-app-server": PackageVariant(

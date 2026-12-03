@@ -11,7 +11,7 @@ use super::report_from_checks;
 
 #[tokio::test]
 async fn auth_check_reports_authenticated_workload_identity_without_stored_credentials() {
-    let home = tempfile::tempdir().expect("create Codex home");
+    let home = tempfile::tempdir().expect("create Konex home");
     let config = ConfigBuilder::default()
         .codex_home(home.path().to_path_buf())
         .build()
@@ -43,13 +43,13 @@ async fn auth_check_reports_authenticated_workload_identity_without_stored_crede
         },
     );
     insta::assert_snapshot!(rendered, @r"
-    Codex Doctor v1.2.3
+    Konex Doctor v1.2.3
 
     Configuration
       ✓ auth         authenticated using workload identity
           auth storage mode        File
           auth.json path (file backend/fallback) /codex-home/auth.json
-        · Run codex login status to check the current login.
+        · Run konex login status to check the current login.
 
     ─────────────────────────────────────────────────────────────
     1 ok · 0 warn · 0 fail ok

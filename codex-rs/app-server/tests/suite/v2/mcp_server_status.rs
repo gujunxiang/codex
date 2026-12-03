@@ -1961,7 +1961,7 @@ async fn mcp_server_status_keeps_same_named_environment_inventory_separate() -> 
         ("env-b", TempDir::new()?, &second_url),
     ];
     let program = toml::Value::String(
-        codex_utils_cargo_bin::cargo_bin("codex")?
+        codex_utils_cargo_bin::cargo_bin("konex")?
             .to_string_lossy()
             .into_owned(),
     );

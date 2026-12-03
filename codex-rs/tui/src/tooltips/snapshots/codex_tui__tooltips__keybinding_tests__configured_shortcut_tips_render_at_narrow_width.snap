@@ -182,7 +182,7 @@ Line::from_iter([Span::from("Tip:").fg(Color::Reset).bold(), Span::from(" When w
 Line::from_iter([Span::from("use "), Span::from("/worktree").fg(Color::Rgb(166, 227, 161)), Span::from(" to start or continue a")])
 Line::from("conversation in a separate Git worktree.")
 Line::default()
-Line::from_iter([Span::from("Tip:").fg(Color::Reset).bold(), Span::from(" Use "), Span::from("codex --worktree").fg(Color::Rgb(166, 227, 161)), Span::from(" to start a")])
+Line::from_iter([Span::from("Tip:").fg(Color::Reset).bold(), Span::from(" Use "), Span::from("konex --worktree").fg(Color::Rgb(166, 227, 161)), Span::from(" to start a")])
 Line::from("thread in a worktree directly from the")
 Line::from("shell.")
 Line::default()

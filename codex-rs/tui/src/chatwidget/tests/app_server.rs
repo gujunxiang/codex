@@ -937,7 +937,7 @@ async fn thread_settings_updated_during_replay_restores_effort_without_animating
         chat.handle_server_notification(settings(ReasoningEffortConfig::Ultra), replay);
         insta::assert_snapshot!(render_bottom_popup(&chat, /*width*/ 80), @"
         ────────────────────────────────────────────────────────────────────────────────
-        » Ask Codex to do anything
+        » Ask Konex to do anything
         ────────────────────────────────────────────────────────────────────────────────
           gpt-5.2 ultra
           ? for shortcuts
@@ -1407,7 +1407,7 @@ async fn sqlite_recovery_warning_shows_backup_and_metadata_limitations() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.handle_server_notification(
         ServerNotification::ConfigWarning(ConfigWarningNotification {
-            summary: "Codex rebuilt its local database".into(),
+            summary: "Konex rebuilt its local database".into(),
             details: Some("Damaged local databases were rebuilt. Saved conversations remain in rollout files and can restore the thread list and history. Some database-only metadata may be unavailable. The original database files were preserved at the backup locations below.\n\nDatabase path: /codex/state_5.sqlite\nBackup folder: /codex/db-backups/recovery".into()),
             path: None,
             range: None,
@@ -2233,7 +2233,7 @@ async fn live_app_server_server_overloaded_error_renders_error() {
         let rendered = lines_to_single_string(&cells[0]);
         insta::allow_duplicates! {
             if message.is_empty() {
-                insta::assert_snapshot!(rendered, @"■ Codex is currently experiencing high load.");
+                insta::assert_snapshot!(rendered, @"■ Konex is currently experiencing high load.");
             } else {
                 insta::assert_snapshot!(rendered, @"■ server overloaded");
             }
@@ -2546,7 +2546,7 @@ async fn sqlite_log_write_warning_is_visible_in_warnings() {
     chat.handle_server_notification(
         ServerNotification::Warning(WarningNotification {
             thread_id: None,
-            message: "Codex couldn't save diagnostic logs to its local database. Use /feedback with logs included before closing Codex, or run `codex doctor` for diagnostics.".to_string(),
+            message: "Konex couldn't save diagnostic logs to its local database. Use /feedback with logs included before closing Konex, or run `konex doctor` for diagnostics.".to_string(),
         }),
         /*replay_kind*/ None,
     );

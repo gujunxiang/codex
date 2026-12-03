@@ -46,7 +46,7 @@ from fixtures import SmokePackage
     [
         pytest.param(("--help",), "Usage:", id="help"),
         pytest.param(("features", "list"), "code_mode", id="features"),
-        pytest.param(("completion", "bash"), "codex", id="completion"),
+        pytest.param(("completion", "bash"), "konex", id="completion"),
     ],
 )
 def test_cli_public_commands(
@@ -68,7 +68,7 @@ def test_cli_version_matches_release_sources(package: SmokePackage) -> None:
     )
     manifest = tomllib.loads((root / "codex-rs/Cargo.toml").read_text())
     version = manifest["workspace"]["package"]["version"]
-    assert package.run("--version").stdout == f"codex-cli {version}\n"
+    assert package.run("--version").stdout == f"konex {version}\n"
 
 
 @pytest.mark.parametrize("variant", ["cli_root", "app_server_root"])
@@ -360,7 +360,7 @@ def test_packaged_executor_matches_subcommand_startup(
                 (
                     result.returncode,
                     result.stdout,
-                    result.stderr.replace("codex exec-server", "codex-exec-server"),
+                    result.stderr.replace("konex exec-server", "codex-exec-server"),
                 )
             )
         assert outputs[0] == outputs[1], arguments

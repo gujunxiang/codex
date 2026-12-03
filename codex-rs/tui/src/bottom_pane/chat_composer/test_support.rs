@@ -32,7 +32,7 @@ pub(super) fn new_test_composer() -> (ChatComposer, UnboundedReceiver<AppEvent>)
             /*has_input_focus*/ true,
             sender,
             /*enhanced_keys_supported*/ false,
-            "Ask Codex to do anything".to_string(),
+            "Ask Konex to do anything".to_string(),
             /*disable_paste_burst*/ false,
         ),
         rx,

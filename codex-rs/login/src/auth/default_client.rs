@@ -39,6 +39,11 @@ use crate::outbound_proxy::AuthRouteConfig;
 /// The full user agent string is returned from the mcp initialize response.
 /// Parenthesis will be added by Codex. This should only specify what goes inside of the parenthesis.
 pub static USER_AGENT_SUFFIX: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+/// Retained from the upstream identity because the backend treats this exact
+/// originator as first-party for authentication and request policy. The HTTP
+/// User-Agent is derived from it, so that header intentionally keeps the
+/// `codex` prefix even though the CLI is now Konex (see issue #1: load-bearing
+/// identifiers keep their original value).
 pub const DEFAULT_ORIGINATOR: &str = "codex_cli_rs";
 pub const CODEX_INTERNAL_ORIGINATOR_OVERRIDE_ENV_VAR: &str = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
 pub use codex_model_provider_info::RESIDENCY_HEADER_NAME;

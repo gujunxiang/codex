@@ -1,3 +1,7 @@
+// Automatic telemetry delivery is disabled, but the event model and reducer are
+// intentionally retained for future use and local capture.
+#![allow(dead_code)]
+
 mod accepted_lines;
 #[cfg(debug_assertions)]
 mod analytics_capture;

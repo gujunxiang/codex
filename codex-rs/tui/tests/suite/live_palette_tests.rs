@@ -32,7 +32,7 @@ printf 'λ edited' > "$1"
 "#,
     )?;
     let codex = codex_utils_cargo_bin::cargo_bin("codex-tui")
-        .or_else(|_| codex_utils_cargo_bin::cargo_bin("codex"))?;
+        .or_else(|_| codex_utils_cargo_bin::cargo_bin("konex"))?;
     let mut terminal =
         PtyCodex::start_binary(&codex, &repo, home, &["--no-daemon"], Some(&editor))?;
     terminal.wait_for_startup()?;
