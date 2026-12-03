@@ -2,6 +2,9 @@ name: package
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/konex-rename
 
 permissions:
   contents: read
