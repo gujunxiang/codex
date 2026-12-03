@@ -302,7 +302,15 @@ async fn fresh_startup_uses_server_defaults_with_explicit_and_managed_precedence
         ),
         ("cli_effort", true, None, Some("low"), None),
         ("cli_provider", false, None, None, Some("openai")),
+        (
+            "oss_daemon",
+            false,
+            Some("local-model"),
+            None,
+            Some("ollama"),
+        ),
         ("kv_provider", false, None, None, Some("openai")),
+        ("profile_workspace", false, None, None, None),
         ("profile_model", false, Some("profile-model"), None, None),
         ("profile_effort", false, None, Some("low"), None),
         ("managed", true, Some("managed-model"), Some("medium"), None),
@@ -374,6 +382,11 @@ requires_openai_auth = false
                 ("approval_policy".into(), "never".into()),
             ]),
             "migration" => harness_overrides.model = Some("old-model".into()),
+            "oss_daemon" => {
+                harness_overrides.model = Some("local-model".into());
+                harness_overrides.model_provider = Some("ollama".into());
+                cli_kv_overrides.push(("model_provider".into(), "ollama".into()));
+            }
             "cli_provider" => harness_overrides.model_provider = Some("openai".into()),
             "kv_provider" | "managed_embedded" | "managed_daemon" | "managed_remote" => {
                 cli_kv_overrides.push(("model_provider".into(), "openai".into()))
@@ -398,16 +411,20 @@ requires_openai_auth = false
                         .map(|key| (format!("approval_policy.granular.{key}"), true.into())),
                 );
             }
-            "profile_model" | "profile_effort" => {
+            "profile_model" | "profile_effort" | "profile_workspace" => {
                 let path = client_home.path().join("work.config.toml");
-                std::fs::write(
-                    &path,
-                    if choice == "profile_model" {
-                        "model = \"profile-model\"\n"
-                    } else {
-                        "model_reasoning_effort = \"low\"\n"
-                    },
-                )?;
+                let profile = match choice {
+                    "profile_model" => "model = \"profile-model\"\n",
+                    "profile_effort" => "model_reasoning_effort = \"low\"\n",
+                    _ => {
+                        std::fs::write(
+                            client_home.path().join("config.toml"),
+                            "model = 'client-model'\n",
+                        )?;
+                        "default_permissions = ':workspace'\n"
+                    }
+                };
+                std::fs::write(&path, profile)?;
                 loader_overrides.user_config_path = Some(path.abs());
                 loader_overrides.user_config_profile = Some("work".parse()?);
             }
@@ -416,7 +433,7 @@ requires_openai_auth = false
         let (target, server_home) = match choice {
             "embedded_saved" => (AppServerTarget::Embedded, &client_home),
             "managed_embedded" => (AppServerTarget::Embedded, &server_home),
-            "managed_daemon" => (
+            "managed_daemon" | "oss_daemon" => (
                 AppServerTarget::LocalDaemon {
                     endpoint: crate::resolve_remote_addr("ws://127.0.0.1:4500")?,
                     allow_embedded_fallback: true,
@@ -455,11 +472,14 @@ requires_openai_auth = false
             LoaderOverrides {
                 user_config_path: Some(server_home.path().join("config.toml").abs()),
                 system_requirements_path: Some(server_home.path().join("requirements.toml")),
-                ..LoaderOverrides::default()
+                ..LoaderOverrides::without_managed_config_for_tests()
             },
         )
         .await?;
         server = server.with_remote_cwd_override(Some(server_config.cwd.to_path_buf()));
+        server
+            .model_provider_override
+            .clone_from(&harness_overrides.model_provider);
         if !server_owned {
             server.bootstrap(&config).await?;
         }
@@ -509,6 +529,10 @@ requires_openai_auth = false
             launch_choices,
         )
         .await?;
+        if choice == "oss_daemon" {
+            assert_eq!(started.session.model_provider_id, "ollama");
+            assert_eq!(started.session.model, "local-model");
+        }
         if choice.starts_with("managed_") {
             assert_eq!(started.session.model, "managed-model");
             assert_eq!(
@@ -536,8 +560,11 @@ requires_openai_auth = false
             serde_json::json!(expected_reviewer),
             "{choice}"
         );
+        if choice == "profile_workspace" {
+            assert_eq!(started.session.approvals_reviewer, ApprovalsReviewer::User);
+        }
         let expected_policy = match choice {
-            "typed_reviewer" => Some(AskForApproval::OnRequest),
+            "typed_reviewer" | "profile_workspace" => Some(AskForApproval::OnRequest),
             "kv_model" | "profile_model" | "profile_effort" => Some(AskForApproval::Never),
             _ => None,
         };
