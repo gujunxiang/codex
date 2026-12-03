@@ -26,9 +26,6 @@ jobs:
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
           - os: macos
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-          - os: macos
             # Cross-compile: macOS arm64 hosted runners are often unavailable.
             runner: macos-15-intel
             target: aarch64-apple-darwin
@@ -97,6 +94,13 @@ jobs:
 
           mkdir -p dist
           cp "$release_dir/konex$exe_suffix" "dist/konex-$TARGET$exe_suffix"
+          # Prebuilt inputs skip the package script's automatic stripping, so
+          # strip both the raw artifact and the package copies explicitly.
+          if [[ "${{ matrix.os }}" == "linux" ]]; then
+            strip --strip-debug --strip-unneeded "dist/konex-$TARGET$exe_suffix"
+          elif [[ "${{ matrix.os }}" == "macos" ]]; then
+            xcrun strip -S -x "dist/konex-$TARGET$exe_suffix"
+          fi
 
           archive_args=(
             --archive-output "dist/konex-package-$TARGET.tar.gz"
@@ -107,6 +111,7 @@ jobs:
             --target "$TARGET"
             --variant codex
             --cargo-profile release
+            --strip all
             --entrypoint-bin "$release_dir/konex$exe_suffix"
             --code-mode-host-bin "$release_dir/codex-code-mode-host$exe_suffix"
             --exec-server-bin "$release_dir/codex-exec-server$exe_suffix"
