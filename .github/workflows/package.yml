@@ -14,7 +14,7 @@ jobs:
   build:
     name: Package ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 180
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
@@ -101,10 +101,20 @@ jobs:
           archive_args=(
             --archive-output "dist/konex-package-$TARGET.tar.gz"
           )
-          resource_args=()
+          # Keep every argument in one non-empty array: macOS runners use
+          # bash 3.2, where expanding an empty array under `set -u` fails.
+          package_args=(
+            --target "$TARGET"
+            --variant codex
+            --cargo-profile release
+            --entrypoint-bin "$release_dir/konex$exe_suffix"
+            --code-mode-host-bin "$release_dir/codex-code-mode-host$exe_suffix"
+            --exec-server-bin "$release_dir/codex-exec-server$exe_suffix"
+            --package-dir "$RUNNER_TEMP/konex-package-$TARGET"
+          )
           if [[ "${{ matrix.os }}" == "windows" ]]; then
             archive_args+=(--archive-output "dist/konex-package-$TARGET.zip")
-            resource_args+=(
+            package_args+=(
               --codex-command-runner-bin "$release_dir/codex-command-runner.exe"
               --codex-windows-sandbox-setup-bin "$release_dir/codex-windows-sandbox-setup.exe"
             )
@@ -112,7 +122,7 @@ jobs:
             archive_args+=(--archive-output "dist/konex-package-$TARGET.tar.zst")
           fi
           if [[ "${{ matrix.os }}" == "linux" ]]; then
-            resource_args+=(--bwrap-bin "$release_dir/bwrap")
+            package_args+=(--bwrap-bin "$release_dir/bwrap")
           fi
 
           if command -v python3 >/dev/null 2>&1; then
@@ -120,17 +130,7 @@ jobs:
           else
             python_bin=python
           fi
-          "$python_bin" scripts/build_codex_package.py \
-            --target "$TARGET" \
-            --variant codex \
-            --cargo-profile release \
-            --entrypoint-bin "$release_dir/konex$exe_suffix" \
-            --code-mode-host-bin "$release_dir/codex-code-mode-host$exe_suffix" \
-            --exec-server-bin "$release_dir/codex-exec-server$exe_suffix" \
-            --package-dir "$RUNNER_TEMP/konex-package-$TARGET" \
-            "${resource_args[@]}" \
-            "${archive_args[@]}" \
-            --force
+          "$python_bin" scripts/build_codex_package.py "${package_args[@]}" "${archive_args[@]}" --force
 
       - name: Upload package
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
