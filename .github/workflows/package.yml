@@ -2,30 +2,41 @@ name: package
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: Rust target to package
-        type: choice
-        options:
-          - aarch64-unknown-linux-gnu
-          - x86_64-unknown-linux-gnu
-        default: aarch64-unknown-linux-gnu
 
 permissions:
   contents: read
 
 concurrency:
-  group: package-${{ inputs.target }}
+  group: package
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Build package (${{ inputs.target }})
-    runs-on: ${{ inputs.target == 'aarch64-unknown-linux-gnu' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    name: Package ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: linux
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - os: macos
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - os: windows
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
     env:
       CODEX_REPO_ROOT: ${{ github.workspace }}
-      TARGET: ${{ inputs.target }}
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -34,6 +45,7 @@ jobs:
       - uses: ./.github/actions/setup-ci
 
       - name: Install Linux build dependencies
+        if: matrix.os == 'linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -45,9 +57,10 @@ jobs:
 
       - uses: ./.github/actions/setup-rusty-v8
         with:
-          target: ${{ inputs.target }}
+          target: ${{ matrix.target }}
 
       - name: Build bwrap and embed its digest
+        if: matrix.os == 'linux'
         working-directory: codex-rs
         shell: bash
         run: |
@@ -63,34 +76,62 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --target "$TARGET" --release \
-            --bin konex \
-            --bin codex-code-mode-host \
-            --bin codex-exec-server
+          binaries=(--bin konex --bin codex-code-mode-host --bin codex-exec-server)
+          if [[ "${{ matrix.os }}" == "windows" ]]; then
+            binaries+=(--bin codex-command-runner --bin codex-windows-sandbox-setup)
+          fi
+          cargo build --target "$TARGET" --release "${binaries[@]}"
 
       - name: Assemble package
         shell: bash
         run: |
           set -euo pipefail
           release_dir="${CARGO_TARGET_DIR}/$TARGET/release"
+          exe_suffix=""
+          if [[ "${{ matrix.os }}" == "windows" ]]; then
+            exe_suffix=".exe"
+          fi
+
           mkdir -p dist
-          install -m 755 "$release_dir/konex" "dist/konex-$TARGET"
-          python3 scripts/build_codex_package.py \
+          cp "$release_dir/konex$exe_suffix" "dist/konex-$TARGET$exe_suffix"
+
+          archive_args=(
+            --archive-output "dist/konex-package-$TARGET.tar.gz"
+          )
+          resource_args=()
+          if [[ "${{ matrix.os }}" == "windows" ]]; then
+            archive_args+=(--archive-output "dist/konex-package-$TARGET.zip")
+            resource_args+=(
+              --codex-command-runner-bin "$release_dir/codex-command-runner.exe"
+              --codex-windows-sandbox-setup-bin "$release_dir/codex-windows-sandbox-setup.exe"
+            )
+          else
+            archive_args+=(--archive-output "dist/konex-package-$TARGET.tar.zst")
+          fi
+          if [[ "${{ matrix.os }}" == "linux" ]]; then
+            resource_args+=(--bwrap-bin "$release_dir/bwrap")
+          fi
+
+          if command -v python3 >/dev/null 2>&1; then
+            python_bin=python3
+          else
+            python_bin=python
+          fi
+          "$python_bin" scripts/build_codex_package.py \
             --target "$TARGET" \
             --variant codex \
             --cargo-profile release \
-            --entrypoint-bin "$release_dir/konex" \
-            --code-mode-host-bin "$release_dir/codex-code-mode-host" \
-            --exec-server-bin "$release_dir/codex-exec-server" \
-            --bwrap-bin "$release_dir/bwrap" \
+            --entrypoint-bin "$release_dir/konex$exe_suffix" \
+            --code-mode-host-bin "$release_dir/codex-code-mode-host$exe_suffix" \
+            --exec-server-bin "$release_dir/codex-exec-server$exe_suffix" \
             --package-dir "$RUNNER_TEMP/konex-package-$TARGET" \
-            --archive-output "dist/konex-package-$TARGET.tar.gz" \
-            --archive-output "dist/konex-package-$TARGET.tar.zst" \
+            "${resource_args[@]}" \
+            "${archive_args[@]}" \
             --force
 
       - name: Upload package
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: konex-${{ inputs.target }}
+          name: konex-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
