@@ -1260,9 +1260,7 @@ pub struct Config {
     /// or placeholder replacement will occur for fast keypress bursts.
     pub disable_paste_burst: bool,
 
-    /// When `false`, disables OpenAI analytics across Codex product surfaces on this machine.
-    /// Custom OTLP metrics exporters are controlled by `otel.metrics_exporter`.
-    /// Voluntarily left as Optional because the default value might depend on the client.
+    /// Automatic OpenAI analytics are disabled in this distribution.
     pub analytics_enabled: Option<bool>,
 
     /// When `false`, disables feedback uploads and background Guardian review retention. Explicit local exports remain available.
@@ -3640,6 +3638,7 @@ impl Config {
             allow_managed_hooks_only: _,
             allow_appshots: _,
             allow_remote_control: _,
+            allow_local: _,
             computer_use: _,
             feature_requirements,
             managed_hooks: _,
@@ -4228,21 +4227,6 @@ impl Config {
             );
             approval_policy = constrained_approval_policy.value();
         }
-        let approvals_reviewer_was_explicit =
-            approvals_reviewer_override.is_some() || cfg.approvals_reviewer.is_some();
-        let mut approvals_reviewer = approvals_reviewer_override
-            .or(cfg.approvals_reviewer)
-            .unwrap_or(ApprovalsReviewer::User);
-        let requested_approvals_reviewer = approvals_reviewer;
-        if !approvals_reviewer_was_explicit
-            && let Err(err) = constrained_approvals_reviewer.can_set(&approvals_reviewer)
-        {
-            tracing::warn!(
-                error = %err,
-                "default approvals reviewer is disallowed by requirements; falling back to required default"
-            );
-            approvals_reviewer = constrained_approvals_reviewer.value();
-        }
         let web_search_mode = resolve_web_search_mode(&cfg, &features, &constrained_web_search_mode);
         let web_search_config = resolve_web_search_config(&cfg);
         let experimental_request_user_input_enabled =
@@ -4649,12 +4633,6 @@ impl Config {
                 })
                 .map_err(std::io::Error::from)?;
         }
-        apply_requirement_constrained_value(
-            "approvals_reviewer",
-            approvals_reviewer,
-            &mut constrained_approvals_reviewer,
-            &mut startup_warnings,
-        )?;
         let permission_profile_was_constrained = apply_requirement_constrained_value(
             "permission_profile",
             permission_profile,
@@ -4677,6 +4655,39 @@ impl Config {
             // permissions after requirements forced a fallback.
             active_permission_profile = None;
             profile_workspace_roots.clear();
+        }
+        let requested_approvals_reviewer = approvals_reviewer_override.or(cfg.approvals_reviewer);
+        if let Some(reviewer) = requested_approvals_reviewer {
+            apply_requirement_constrained_value(
+                "approvals_reviewer",
+                reviewer,
+                &mut constrained_approvals_reviewer,
+                &mut startup_warnings,
+            )?;
+        } else {
+            let effective_profile = constrained_permission_profile
+                .get()
+                .clone()
+                .materialize_project_roots_with_workspace_roots(&workspace_roots);
+            let reviewer = if model_provider_id == OPENAI_PROVIDER_ID
+                && features.enabled(Feature::GuardianApproval)
+                && sandbox_mode_requirement_for_permission_profile(&effective_profile)
+                    == SandboxModeRequirement::WorkspaceWrite
+                && crate::guardian::routes_approval_policy_to_guardian(
+                    constrained_approval_policy.value(),
+                    ApprovalsReviewer::AutoReview,
+                )
+            {
+                ApprovalsReviewer::AutoReview
+            } else {
+                ApprovalsReviewer::User
+            };
+            if let Err(err) = constrained_approvals_reviewer.set(reviewer) {
+                tracing::warn!(
+                    error = %err,
+                    "default approvals reviewer is disallowed by requirements; falling back to required default"
+                );
+            }
         }
         apply_requirement_constrained_value(
             "web_search_mode",
@@ -4813,6 +4824,17 @@ impl Config {
             profile_workspace_roots,
         )
         .map_err(std::io::Error::from)?;
+        if cfg
+            .analytics
+            .as_ref()
+            .and_then(|analytics| analytics.enabled)
+            == Some(true)
+        {
+            startup_warnings.push(
+                "`analytics.enabled = true` is ignored because automatic telemetry is disabled in this build."
+                    .to_owned(),
+            );
+        }
         let otel = otel::resolve_config(cfg.otel.unwrap_or_default(), &mut startup_warnings);
         let mut config = Self {
             plugins: cfg.plugins,
@@ -4851,9 +4873,8 @@ impl Config {
             explicit_permission_profile_mode,
             custom_permission_profiles,
             approvals_reviewer: constrained_approvals_reviewer.value(),
-            requested_approvals_reviewer: (requested_approvals_reviewer
-                != constrained_approvals_reviewer.value())
-            .then_some(requested_approvals_reviewer),
+            requested_approvals_reviewer: requested_approvals_reviewer
+                .filter(|reviewer| *reviewer != constrained_approvals_reviewer.value()),
             enforce_residency: enforce_residency.value,
             notify: cfg.notify,
             base_instructions,
@@ -5048,7 +5069,7 @@ impl Config {
                 .and_then(|tui| tui.disable_paste_burst)
                 .or(cfg.disable_paste_burst)
                 .unwrap_or(false),
-            analytics_enabled: cfg.analytics.as_ref().and_then(|a| a.enabled),
+            analytics_enabled: Some(false),
             feedback_enabled: cfg
                 .feedback
                 .as_ref()

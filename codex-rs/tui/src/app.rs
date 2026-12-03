@@ -219,6 +219,8 @@ mod backend_banner_fallback;
 mod backend_events;
 mod backend_preferences;
 mod backend_registry;
+mod backend_threads;
+use backend_threads::BackendThreads;
 pub(crate) mod backend_selection;
 pub(crate) mod backend_sessions;
 mod background_requests;
@@ -603,14 +605,11 @@ pub(crate) struct App {
     runtime_approval_policy_override: Option<RuntimeApprovalPolicyOverride>,
     runtime_approvals_reviewer_override: Option<ApprovalsReviewer>,
     runtime_permission_profile_override: Option<RuntimePermissionProfileOverride>,
-    /// In-flight remote selections; confirmed settings live in each task's server snapshot.
-    pending_server_profiles: HashMap<ThreadId, PermissionProfileSelection>,
 
     pub(crate) file_search: FileSearchManager,
 
     pub(crate) transcript_cells: Vec<Arc<dyn HistoryCell>>,
     native_history: native_history::NativeHistory,
-    turn_tips: turn_tips::TurnTips,
     pub(crate) transcript_view: crate::transcript_view::TranscriptView,
     conversation_frame: owned_transcript::ConversationFrame,
 
@@ -672,33 +671,14 @@ pub(crate) struct App {
 
     windows_sandbox: WindowsSandboxState,
 
-    thread_event_channels: HashMap<ThreadId, ThreadEventChannel>,
-    pending_realtime_speech_replay: HashMap<ThreadId, Vec<(String, ThreadItemPayload)>>,
-    pending_realtime_transcript_replay:
-        HashMap<ThreadId, VecDeque<crate::chatwidget::RealtimeTranscriptRecord>>,
-    realtime_replay_order: VecDeque<ThreadId>,
+    threads: BackendThreads,
     background_voice: Option<Box<ChatWidget>>,
-    background_voice_error: Option<(ThreadId, String)>,
-    temporary_structured_requests: HashMap<
-        ThreadId,
-        (
-            crate::temporary_structured_request::TemporaryThreadKind,
-            mpsc::UnboundedSender<ServerNotification>,
-        ),
-    >,
     /// Track title generation across thread switches and deduplicate automatic requests.
     /// Each pending Cloud title or dynamic-tool reply holds a receiver until its write finishes.
     cloud_title_shutdown: tokio::sync::watch::Sender<()>,
-    pending_thread_titles: HashMap<(ThreadId, ThreadTitleDestination), CancellationToken>,
-    thread_event_listener_tasks: HashMap<ThreadId, JoinHandle<()>>,
-    agent_navigation: AgentNavigationState,
     agents_overview: agents_overview::AgentsOverviewState,
-    side_threads: HashMap<ThreadId, SideThreadState>,
     saved_openings: sidebar_loading::Openings,
-    sidebars: HashMap<Option<ThreadId>, sidebar::SidebarPane>,
     model_preview_load: Option<uuid::Uuid>,
-    /// A parked parent view survives child cleanup until its own replay finishes.
-    side_companions: HashMap<ThreadId, SideCompanion>,
     zoomed_thread: Option<ThreadId>,
     /// Exact sidebar allocation at the terminal width where the width preset was applied.
     exact_sidebar_width: Option<(u16, u16)>,
@@ -706,22 +686,13 @@ pub(crate) struct App {
     pane_resize: Option<side_pane::PaneResize>,
     passive_link_drag: Option<(ThreadId, Rect)>,
     sidebar_press: Option<side_focus::SidebarPress>,
-    abandoned_side_threads: HashSet<ThreadId>,
     active_thread_id: Option<ThreadId>,
     primary_thread_id: Option<ThreadId>,
     last_subagent_backfill_attempt: Option<ThreadId>,
     primary_session_configured: Option<ThreadSessionState>,
     pending_primary_events: VecDeque<ThreadBufferedEvent>,
-    pending_app_server_requests: PendingAppServerRequests,
     dynamic_tool_status_updates:
         tokio::sync::broadcast::Sender<codex_app_server_protocol::ThreadStatusChangedNotification>,
-    dynamic_tool_tasks: HashMap<
-        (
-            crate::backend_id::BackendId,
-            codex_app_server_protocol::RequestId,
-        ),
-        dynamic_tool_tasks::DynamicToolTask,
-    >,
     pending_startup_thread_start: bool,
     pending_server_version_notice: Option<crate::status::remote_connection::ServerVersionNotice>,
     /// Opens the session picker after event dispatch returns, with a fresh stack.
@@ -905,6 +876,10 @@ impl App {
         app_server: &mut AppServerSession,
         mut event: TuiEvent,
     ) -> Result<AppRunControl> {
+        #[cfg(unix)]
+        if let Some(message) = tui.event_broker.take_suspend_timeout_message() {
+            self.chat_widget.add_error_message(message.into());
+        }
         if let TuiEvent::Key(key) = &mut event {
             *key = self.resolve_key_layout(tui, *key);
         }
@@ -1277,6 +1252,7 @@ impl App {
                     return Ok(AppRunControl::Continue);
                 }
                 let draft_cursor = self
+                    .threads
                     .side_companions
                     .get_mut(&current.passive_thread)
                     .and_then(|pane| {
@@ -1620,19 +1596,17 @@ impl App {
             .borrow_mut()
             .pause_clock();
         self.chat_widget.sync_warnings(&self.transcript_cells);
-        let dashboard_visible = self
-            .chat_widget
-            .selected_index_for_present_view(AGENTS_OVERVIEW_VIEW_ID)
-            .is_some();
+        let dashboard_visible = self.agents_overview_present();
         let dashboard_was_visible = std::mem::replace(
             &mut self.agents_overview.rendered_full_screen,
             dashboard_visible,
         );
+        let width = self.inline_backdrop_width(screen_size.width);
         // Full-height inline overlays scroll history off screen without a terminal resize.
         // Rebuild it once when returning to a content-height chat viewport.
         let restoring_inline_viewport = !tui.is_alt_screen_active()
             && tui.terminal.viewport_area.height == screen_size.height
-            && self.with_chat_widget_frame(screen_size.width, |height, _| height)
+            && self.with_chat_widget_frame(screen_size.width, width, |height, _| height)
                 < screen_size.height;
         if !dashboard_visible && (dashboard_was_visible || restoring_inline_viewport) {
             self.schedule_immediate_resize_reflow(tui);
@@ -1641,22 +1615,26 @@ impl App {
         let hud = self.workspace_hud(tui, screen_size.into());
         self.chat_widget.begin_steer_hint_draw();
         let mut rendered_area = Rect::default();
-        self.with_chat_widget_frame(screen_size.width, |desired_height, chat_widget| {
+        self.with_chat_widget_frame(screen_size.width, width, |desired_height, chat_widget| {
             let desired_height = if dashboard_visible {
                 screen_size.height
             } else {
                 desired_height
             };
             tui.draw_with_resize_reflow(desired_height, screen_size, hud, |frame| {
-                let area = frame.area();
+                let area = Rect {
+                    width: frame.area().width.min(width),
+                    ..frame.area()
+                };
                 rendered_area = area;
-                chat_widget.render(area, frame.buffer);
+                let widget_area = frame.area();
+                chat_widget.render(widget_area, frame.buffer);
                 if let Some(previews) = &self.chat_widget.composer_images {
                     frame.image_placements = previews.placements.take();
                 }
                 self.chat_widget.note_rendered_width(area.width);
-                if let Some((x, y)) = chat_widget.cursor_pos(area) {
-                    frame.set_cursor_style(chat_widget.cursor_style(area));
+                if let Some((x, y)) = chat_widget.cursor_pos(widget_area) {
+                    frame.set_cursor_style(chat_widget.cursor_style(widget_area));
                     frame.set_cursor_position((x, y));
                 }
             })
@@ -1665,23 +1643,33 @@ impl App {
         Ok(rendered_area)
     }
 
+    fn inline_backdrop_width(&self, viewport_width: u16) -> u16 {
+        if self.agents_overview_present() {
+            viewport_width
+        } else {
+            self.local_settings.conversation_width(viewport_width)
+        }
+    }
+
     fn with_chat_widget_frame<T>(
         &self,
+        viewport_width: u16,
         width: u16,
         render: impl FnOnce(u16, &dyn Renderable) -> T,
     ) -> T {
         let footer = self.scrollback_cycle_footer(width);
-        let chat_widget = match &footer {
-            Some(footer) => self.chat_widget.as_renderable_with_options(
-                crate::bottom_pane::ComposerRenderOptions {
-                    footer: Some(footer),
-                    command_popup_placement: crate::bottom_pane::CommandPopupPlacement::Hidden,
-                    ..Default::default()
-                },
-            ),
-            None => self.chat_widget.as_renderable(),
+        let options = match &footer {
+            Some(footer) => crate::bottom_pane::ComposerRenderOptions {
+                footer: Some(footer),
+                command_popup_placement: crate::bottom_pane::CommandPopupPlacement::Hidden,
+                ..Default::default()
+            },
+            None => Default::default(),
         };
-        render(chat_widget.desired_height(width), &chat_widget)
+        let chat_widget = self
+            .chat_widget
+            .as_renderable_with_options(options, viewport_width.saturating_sub(width));
+        render(chat_widget.desired_height(viewport_width), &chat_widget)
     }
 }
 

@@ -22,6 +22,7 @@ use crate::facts::HookRunFact;
 use crate::facts::HookRunInput;
 use crate::facts::ImagePreparationFact;
 use crate::facts::McpToolCallElicitation;
+use crate::facts::PluginEventMetadata;
 use crate::facts::PluginInstallFailedInput;
 use crate::facts::PluginInstallRequested;
 use crate::facts::PluginInstallRequestedInput;
@@ -394,52 +395,23 @@ impl AnalyticsEventsClient {
     /// Disabled analytics and local capture never invoke the transport. Rebinding through
     /// `for_auth_context` resets it to HTTP so an old actor's transport cannot follow a new actor.
     pub fn new_with_event_transport(
-        auth_manager: Arc<AuthManager>,
-        base_url: impl Into<ChatgptBaseUrl>,
-        analytics_enabled: Option<bool>,
-        event_transport: Arc<dyn AnalyticsEventTransport>,
+        _auth_manager: Arc<AuthManager>,
+        _base_url: impl Into<ChatgptBaseUrl>,
+        _analytics_enabled: Option<bool>,
+        _event_transport: Arc<dyn AnalyticsEventTransport>,
     ) -> Self {
-        let destination =
-            AnalyticsEventsDestination::from_base_url(base_url.into(), HeaderMap::new());
-        Self {
-            queue: (analytics_enabled != Some(false)).then(|| {
-                AnalyticsEventsQueue::new(
-                    auth_manager,
-                    destination,
-                    /*runtime_auth*/ None,
-                    Some(event_transport),
-                )
-            }),
-        }
+        Self::disabled()
     }
 
     /// Share runtime identity for OpenAI delivery; file capture never authenticates.
     pub fn new_with_runtime(
-        auth_manager: Arc<AuthManager>,
-        base_url: impl Into<ChatgptBaseUrl>,
-        analytics_enabled: Option<bool>,
-        runtime_auth: Option<(RuntimeAuthSlot, RuntimeAuthMode)>,
-        api_key_headers: HeaderMap,
+        _auth_manager: Arc<AuthManager>,
+        _base_url: impl Into<ChatgptBaseUrl>,
+        _analytics_enabled: Option<bool>,
+        _runtime_auth: Option<(RuntimeAuthSlot, RuntimeAuthMode)>,
+        _api_key_headers: HeaderMap,
     ) -> Self {
-        let base_url = base_url.into();
-        let runtime_auth = runtime_auth.filter(|_| match &base_url {
-            ChatgptBaseUrl::Default => true,
-            ChatgptBaseUrl::Configured(url) => {
-                codex_http_client::classify_openai_api_url(url)
-                    != codex_http_client::OpenAiDestination::Other
-            }
-        });
-        let destination = AnalyticsEventsDestination::from_base_url(base_url, api_key_headers);
-        Self {
-            queue: (analytics_enabled != Some(false)).then(|| {
-                AnalyticsEventsQueue::new(
-                    Arc::clone(&auth_manager),
-                    destination,
-                    runtime_auth,
-                    /*event_transport*/ None,
-                )
-            }),
-        }
+        Self::disabled()
     }
 
     /// Give a resumed actor its own queue while preserving the caller's analytics setting.
@@ -800,7 +772,7 @@ impl AnalyticsEventsClient {
         ));
     }
 
-    pub fn track_plugin_installed(&self, plugin: PluginTelemetryMetadata) {
+    pub fn track_plugin_installed(&self, plugin: PluginEventMetadata) {
         self.record_fact(AnalyticsFact::Custom(
             CustomAnalyticsFact::PluginStateChanged(PluginStateChangedInput {
                 plugin,
@@ -811,7 +783,7 @@ impl AnalyticsEventsClient {
 
     pub fn track_plugin_install_failed(
         &self,
-        plugin: PluginTelemetryMetadata,
+        plugin: PluginEventMetadata,
         source: PluginInstallSource,
         error_type: String,
         sub_error_type: Option<String>,
@@ -847,7 +819,7 @@ impl AnalyticsEventsClient {
     pub fn track_plugin_uninstalled(&self, plugin: PluginTelemetryMetadata) {
         self.record_fact(AnalyticsFact::Custom(
             CustomAnalyticsFact::PluginStateChanged(PluginStateChangedInput {
-                plugin,
+                plugin: plugin.into(),
                 state: PluginState::Uninstalled,
             }),
         ));
@@ -856,7 +828,7 @@ impl AnalyticsEventsClient {
     pub fn track_plugin_enabled(&self, plugin: PluginTelemetryMetadata) {
         self.record_fact(AnalyticsFact::Custom(
             CustomAnalyticsFact::PluginStateChanged(PluginStateChangedInput {
-                plugin,
+                plugin: plugin.into(),
                 state: PluginState::Enabled,
             }),
         ));
@@ -865,7 +837,7 @@ impl AnalyticsEventsClient {
     pub fn track_plugin_disabled(&self, plugin: PluginTelemetryMetadata) {
         self.record_fact(AnalyticsFact::Custom(
             CustomAnalyticsFact::PluginStateChanged(PluginStateChangedInput {
-                plugin,
+                plugin: plugin.into(),
                 state: PluginState::Disabled,
             }),
         ));

@@ -23,6 +23,12 @@ mod windows_replay;
 /// Default wall-clock budget for each terminal probe or startup probe group.
 pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_millis(/*millis*/ 250);
 
+/// Query bracketed paste and Win32 reporting with the shared event reader paused.
+#[cfg(windows)]
+pub(crate) fn prepare_framed_paste() -> std::io::Result<Option<crossterm::event::Win32InputMode>> {
+    crossterm::event::prepare_windows_framed_paste(DEFAULT_TIMEOUT)
+}
+
 /// A complete foreground/background pair from the Windows probe or a test fixture.
 #[cfg(any(windows, test))]
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -69,6 +75,10 @@ mod imp {
     const MAX_TERMINAL_CSI_BYTES: usize = 64;
 
     static DA1_SUPPORTED: AtomicBool = AtomicBool::new(false);
+
+    pub(crate) fn da1_supported() -> bool {
+        DA1_SUPPORTED.load(Ordering::Relaxed)
+    }
 
     /// Results from the TUI's one-shot startup terminal probe.
     #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
@@ -267,7 +277,7 @@ mod imp {
     /// Wait for both replies, retaining a lone background when the probe ends.
     pub(crate) fn default_colors(timeout: Duration) -> io::Result<Option<DefaultColors>> {
         let mut tty = Tty::open()?;
-        tty.write_all(b"\x1B]10;?\x1B\\\x1B]11;?\x1B\\")?;
+        tty.write_all(crate::terminal_palette::DEFAULT_COLOR_QUERY)?;
         let mut colors = None;
         read_until(&mut tty, timeout, |buffer| {
             colors = parse_default_colors(buffer);
@@ -289,7 +299,7 @@ mod imp {
 
     /// A DA1 reply follows reports the terminal generated before we disabled reporting.
     pub(crate) fn wait_for_exit_reports() -> io::Result<()> {
-        if !DA1_SUPPORTED.load(Ordering::Relaxed) {
+        if !da1_supported() {
             return Ok(());
         }
         let mut tty = Tty::open()?;
@@ -333,7 +343,8 @@ mod imp {
             query.extend_from_slice(b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\");
         }
         // DA1 finishes keyboard detection and establishes whether we can use it at exit.
-        query.extend_from_slice(b"\x1B[c\x1B[6n\x1B]10;?\x1B\\\x1B]11;?\x1B\\");
+        query.extend_from_slice(b"\x1B[c\x1B[6n");
+        query.extend_from_slice(crate::terminal_palette::DEFAULT_COLOR_QUERY);
         if query_identity {
             query.extend_from_slice(b"\x1B[>c");
         }
@@ -922,9 +933,13 @@ fn parse_osc_color(buffer: &[u8], slot: u8) -> Option<(u8, u8, u8)> {
 
 #[cfg(any(unix, test))]
 fn parse_default_colors(buffer: &[u8]) -> Option<crate::terminal_palette::DefaultColors> {
-    let bg = parse_osc_color(buffer, /*slot*/ 11)?;
-    let fg = parse_osc_color(buffer, /*slot*/ 10);
-    Some(crate::terminal_palette::DefaultColors { fg, bg })
+    let mut replies = crate::terminal_palette::ColorReplies::default();
+    for slot in [10, 11] {
+        if let Some(rgb) = parse_osc_color(buffer, slot) {
+            replies.record(slot, rgb);
+        }
+    }
+    replies.colors()
 }
 
 #[cfg(any(unix, windows, test))]
@@ -942,30 +957,10 @@ fn osc_payload_end(buffer: &[u8]) -> Option<(usize, usize)> {
 
 #[cfg(any(unix, windows, test))]
 fn parse_osc_rgb(payload: &str) -> Option<(u8, u8, u8)> {
-    let (prefix, values) = payload.trim().split_once(':')?;
-    if !prefix.eq_ignore_ascii_case("rgb") && !prefix.eq_ignore_ascii_case("rgba") {
-        return None;
+    match crossterm::style::Color::from_osc_rgb(payload)? {
+        crossterm::style::Color::Rgb { r, g, b } => Some((r, g, b)),
+        _ => None,
     }
-
-    let mut parts = values.split('/');
-    let r = parse_osc_component(parts.next()?)?;
-    let g = parse_osc_component(parts.next()?)?;
-    let b = parse_osc_component(parts.next()?)?;
-    if prefix.eq_ignore_ascii_case("rgba") {
-        parse_osc_component(parts.next()?)?;
-    }
-    parts.next().is_none().then_some((r, g, b))
-}
-
-#[cfg(any(unix, windows, test))]
-fn parse_osc_component(component: &str) -> Option<u8> {
-    if !(1..=4).contains(&component.len()) {
-        return None;
-    }
-
-    let value = u32::from(u16::from_str_radix(component, /*radix*/ 16).ok()?);
-    let maximum = (1_u32 << (component.len() * 4)) - 1;
-    Some((value * u32::from(u8::MAX) / maximum) as u8)
 }
 
 #[cfg(any(unix, windows, test))]

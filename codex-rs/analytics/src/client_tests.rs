@@ -268,6 +268,7 @@ fn sample_plugin_used_track_event(thread_id: &str, plugin_id: Option<&str>) -> T
         event_params: CodexPluginUsedMetadata {
             turn_trigger: None,
             plugin: CodexPluginMetadata {
+                install_telemetry: Default::default(),
                 plugin_id: plugin_id.map(str::to_string),
                 remote_plugin_id: None,
                 plugin_name: Some("sample".to_string()),
@@ -973,13 +974,13 @@ async fn flush_waits_for_preceding_fact_delivery() {
 }
 
 #[tokio::test]
-async fn flush_is_noop_when_analytics_is_disabled() {
+async fn production_constructor_is_disabled_even_when_analytics_is_requested() {
     let client = AnalyticsEventsClient::new(
         codex_login::AuthManager::from_auth_for_testing(
             codex_login::CodexAuth::create_dummy_chatgpt_auth_for_testing(),
         ),
         "https://chatgpt.com/backend-api".to_string(),
-        /*analytics_enabled*/ Some(false),
+        /*analytics_enabled*/ Some(true),
     );
     client.track_notification(&ServerNotification::ThreadArchived(
         ThreadArchivedNotification {

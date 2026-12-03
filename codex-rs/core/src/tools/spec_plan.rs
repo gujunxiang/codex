@@ -1020,15 +1020,16 @@ fn register_code_mode_executors(
                 }
                 deferred_exec_prompt_tool_specs.push(Arc::clone(&spec));
             }
-        } else {
+        } else if !is_directly_visible(turn_context, model_info, tool) {
+            // In mixed mode, direct tools already carry their JavaScript declarations.
             exec_prompt_tool_specs.push(spec.as_ref().clone());
         }
         code_mode_nested_tool_specs.push((spec, cached_runtime));
     }
 
-    let deferred_tool_discovery = if exec_prompt_tool_specs
+    let deferred_tool_discovery = if code_mode_nested_tool_specs
         .iter()
-        .any(|spec| matches!(spec, ToolSpec::ToolSearch { .. }))
+        .any(|(spec, _)| matches!(spec.as_ref(), ToolSpec::ToolSearch { .. }))
     {
         codex_code_mode::DeferredToolDiscovery::RankedSearch
     } else {
@@ -1046,9 +1047,7 @@ fn register_code_mode_executors(
         code_mode_input_schema_max_bytes,
     );
     let model_messages = ResolvedModelMessages::from_model(model_info);
-    if tool_mode == ToolMode::CodeModeOnly {
-        indirect_prefixes.apply_exec_prompt(&mut enabled_tools, &mut namespace_descriptions);
-    }
+    indirect_prefixes.apply_exec_prompt(&mut enabled_tools, &mut namespace_descriptions);
     enabled_tools
         .sort_by(|left, right| compare_code_mode_tools(left, right, &namespace_descriptions));
     let image_detail_visibility =
@@ -1298,6 +1297,7 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
     let turn_context = context.turn_context;
     let features = turn_context.config.features.get();
     let environment_mode = tool_environment_mode(context.environments);
+    let model_messages = ResolvedModelMessages::from_model(context.model_info);
 
     if turn_context.config.update_plan_enabled {
         registry.add(PlanHandler);
@@ -1338,7 +1338,6 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
                 )
             })
     {
-        let model_messages = ResolvedModelMessages::from_model(context.model_info);
         registry.add_with_exposure(
             RequestUserInputAsyncHandler {
                 description: model_messages
@@ -1367,7 +1366,10 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
         } else {
             ToolExposure::DirectModelOnly
         };
-        registry.add_with_exposure(SendMessageToUserAsyncHandler, exposure);
+        registry.add_with_exposure(
+            SendMessageToUserAsyncHandler::new(model_messages.send_message_to_user_async()),
+            exposure,
+        );
     }
 
     if features.enabled(Feature::RequestPermissionsTool) {
@@ -1375,7 +1377,6 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
     }
 
     if features.enabled(Feature::TokenBudget) {
-        let model_messages = ResolvedModelMessages::from_model(context.model_info);
         let messages = model_messages.context_management();
         registry.add_with_exposure(
             NewContextWindowHandler::new(

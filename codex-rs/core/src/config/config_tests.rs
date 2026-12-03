@@ -41,6 +41,7 @@ use codex_config::permissions_toml::NetworkToml;
 use codex_config::permissions_toml::PermissionProfileToml;
 use codex_config::permissions_toml::PermissionsToml;
 use codex_config::permissions_toml::WorkspaceRootsToml;
+use codex_config::types::AnalyticsConfigToml;
 use codex_config::types::AppToolApproval;
 use codex_config::types::ApprovalsReviewer;
 use codex_config::types::BundledSkillsConfig;
@@ -1479,6 +1480,7 @@ fn config_toml_deserializes_model_availability_nux() {
             raw_output_mode: false,
             fullscreen_transcript: true,
             collapse_turn_details: true,
+            max_conversation_width: None,
             sidebar_width_percent: None,
             mouse_scroll_speed: None,
             copy_on_select: Default::default(),
@@ -4871,6 +4873,7 @@ fn tui_config_missing_notifications_field_defaults_to_enabled() {
             raw_output_mode: false,
             fullscreen_transcript: true,
             collapse_turn_details: true,
+            max_conversation_width: None,
             sidebar_width_percent: None,
             mouse_scroll_speed: None,
             copy_on_select: Default::default(),
@@ -10795,7 +10798,7 @@ async fn legacy_profile_selection_is_rejected() -> std::io::Result<()> {
 }
 
 #[tokio::test]
-async fn metrics_exporter_defaults_to_statsig_when_missing() -> std::io::Result<()> {
+async fn telemetry_exporters_are_disabled_when_missing() -> std::io::Result<()> {
     let fixture = create_test_fixture()?;
 
     let config = Config::load_from_base_config_with_overrides(
@@ -10808,7 +10811,7 @@ async fn metrics_exporter_defaults_to_statsig_when_missing() -> std::io::Result<
     )
     .await?;
 
-    assert_eq!(config.otel.metrics_exporter, OtelExporterKind::Statsig);
+    assert_eq!(config.otel.metrics_exporter, OtelExporterKind::None);
     assert!(config.otel.log_sse_deltas);
     assert!(!config.otel.agent_response_logging_enabled());
     assert!(!config.otel.guardian_assessment_logging_enabled());
@@ -10816,7 +10819,7 @@ async fn metrics_exporter_defaults_to_statsig_when_missing() -> std::io::Result<
 }
 
 #[tokio::test]
-async fn trace_exporter_defaults_to_none_when_log_exporter_is_set() -> std::io::Result<()> {
+async fn configured_otel_exporters_are_ignored() -> std::io::Result<()> {
     let fixture = create_test_fixture()?;
     let mut cfg = fixture.cfg.clone();
     cfg.otel = Some(OtelConfigToml {
@@ -10830,7 +10833,17 @@ async fn trace_exporter_defaults_to_none_when_log_exporter_is_set() -> std::io::
             protocol: codex_config::types::OtelHttpProtocol::Binary,
             tls: None,
         }),
-        metrics_exporter: Some(OtelExporterKind::None),
+        trace_exporter: Some(OtelExporterKind::OtlpGrpc {
+            endpoint: "http://localhost:4317".to_string(),
+            headers: HashMap::new(),
+            tls: None,
+        }),
+        metrics_exporter: Some(OtelExporterKind::OtlpHttp {
+            endpoint: "http://localhost:14318/v1/metrics".to_string(),
+            headers: HashMap::new(),
+            protocol: codex_config::types::OtelHttpProtocol::Binary,
+            tls: None,
+        }),
         ..Default::default()
     });
 
@@ -10846,15 +10859,50 @@ async fn trace_exporter_defaults_to_none_when_log_exporter_is_set() -> std::io::
 
     assert_eq!(config.otel.tool_result.max_bytes, 8192);
     assert!(!config.otel.log_sse_deltas);
-    assert!(config.otel.agent_response_logging_enabled());
-    assert!(config.otel.guardian_assessment_logging_enabled());
-    assert!(matches!(
-        config.otel.exporter,
-        OtelExporterKind::OtlpHttp { .. }
-    ));
-    assert_eq!(config.otel.trace_exporter, OtelExporterKind::None);
-    config.otel.exporter = OtelExporterKind::None;
+    assert!(!config.otel.agent_response_logging_enabled());
     assert!(!config.otel.guardian_assessment_logging_enabled());
+    assert_eq!(config.otel.exporter, OtelExporterKind::None);
+    assert_eq!(config.otel.trace_exporter, OtelExporterKind::None);
+    assert_eq!(config.otel.metrics_exporter, OtelExporterKind::None);
+    assert!(
+        config
+            .startup_warnings
+            .iter()
+            .any(|warning| warning.contains("OTEL exporters are disabled in this build"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn analytics_cannot_be_enabled() -> std::io::Result<()> {
+    let fixture = create_test_fixture()?;
+    let mut cfg = fixture.cfg.clone();
+    cfg.analytics = Some(AnalyticsConfigToml {
+        enabled: Some(true),
+    });
+    cfg.features = Some(FeaturesToml::from(BTreeMap::from([(
+        "statsig_gates".to_string(),
+        true,
+    )])));
+
+    let config = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides {
+            cwd: Some(fixture.cwd_path()),
+            ..Default::default()
+        },
+        fixture.codex_home(),
+    )
+    .await?;
+
+    assert_eq!(config.analytics_enabled, Some(false));
+    assert!(!config.statsig_enabled());
+    assert!(
+        config
+            .startup_warnings
+            .iter()
+            .any(|warning| warning.contains("automatic telemetry is disabled in this build"))
+    );
     Ok(())
 }
 
@@ -11182,6 +11230,7 @@ async fn test_requirements_web_search_mode_allowlist_does_not_warn_when_unset() 
         allow_managed_hooks_only: None,
         allow_appshots: None,
         allow_remote_control: None,
+        allow_local: None,
         allow_browser_and_computer_use: None,
         computer_use: None,
         browser_use: None,
@@ -12805,18 +12854,28 @@ fn retired_feature_requirements_do_not_pin_configured_values(
     Ok(())
 }
 
+#[test_case::test_case("", ApprovalsReviewer::AutoReview; "workspace")]
+#[test_case::test_case("approval_policy = 'never'", ApprovalsReviewer::User; "never")]
+#[test_case::test_case("model_provider = 'ollama'", ApprovalsReviewer::User; "other_provider")]
+#[test_case::test_case("approvals_reviewer = 'user'", ApprovalsReviewer::User; "explicit_manual")]
+#[test_case::test_case("[features]\nguardian_approval = false", ApprovalsReviewer::User; "disabled")]
 #[tokio::test]
-async fn approvals_reviewer_defaults_to_manual_only_without_guardian_feature() -> std::io::Result<()>
-{
+async fn approvals_reviewer_workspace_default(
+    contents: &str,
+    expected: ApprovalsReviewer,
+) -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
-
+    std::fs::write(
+        codex_home.path().join(CONFIG_TOML_FILE),
+        format!("default_permissions = ':workspace'\n{contents}"),
+    )?;
     let config = ConfigBuilder::without_managed_config_for_tests()
         .codex_home(codex_home.path().to_path_buf())
         .fallback_cwd(Some(codex_home.path().to_path_buf()))
         .build()
         .await?;
 
-    assert_eq!(config.approvals_reviewer, ApprovalsReviewer::User);
+    assert_eq!(config.approvals_reviewer, expected);
     Ok(())
 }
 
@@ -12851,16 +12910,16 @@ include_instructions = false
     Ok(())
 }
 
+#[test_case::test_case("default_permissions = ':read-only'"; "read_only")]
+#[test_case::test_case("default_permissions = ':danger-full-access'"; "full_access")]
+#[test_case::test_case("approval_policy = { granular = { sandbox_approval = false, rules = false, request_permissions = true, mcp_elicitations = false } }"; "granular_request_permissions")]
+#[test_case::test_case("approval_policy = { granular = { sandbox_approval = false, rules = false, request_permissions = false, mcp_elicitations = false } }"; "granular_no_requests")]
 #[tokio::test]
-async fn approvals_reviewer_stays_manual_only_when_guardian_feature_is_enabled()
--> std::io::Result<()> {
+async fn approvals_reviewer_stays_manual_outside_workspace_write(
+    contents: &str,
+) -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
-    std::fs::write(
-        codex_home.path().join(CONFIG_TOML_FILE),
-        r#"[features]
-guardian_approval = true
-"#,
-    )?;
+    std::fs::write(codex_home.path().join(CONFIG_TOML_FILE), contents)?;
 
     let config = ConfigBuilder::without_managed_config_for_tests()
         .codex_home(codex_home.path().to_path_buf())
@@ -12872,42 +12931,32 @@ guardian_approval = true
     Ok(())
 }
 
+#[test_case::test_case("default_permissions = ':workspace'", "allowed_approvals_reviewers = ['user']", ApprovalsReviewer::User; "require_manual")]
+#[test_case::test_case("default_permissions = ':read-only'", "allowed_approvals_reviewers = ['guardian_subagent']", ApprovalsReviewer::AutoReview; "require_auto_review")]
+#[test_case::test_case("default_permissions = ':workspace'\napproval_policy = 'never'", "allowed_approval_policies = ['on-request']", ApprovalsReviewer::AutoReview; "effective_approval_policy")]
 #[tokio::test]
-async fn approvals_reviewer_can_be_set_in_config_without_guardian_approval() -> std::io::Result<()>
-{
+async fn approvals_reviewer_defaults_follow_requirements(
+    contents: &str,
+    requirements: &str,
+    expected: ApprovalsReviewer,
+) -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
-    std::fs::write(
-        codex_home.path().join(CONFIG_TOML_FILE),
-        r#"approvals_reviewer = "user"
-"#,
-    )?;
-
-    let config = ConfigBuilder::without_managed_config_for_tests()
-        .codex_home(codex_home.path().to_path_buf())
-        .fallback_cwd(Some(codex_home.path().to_path_buf()))
-        .build()
-        .await?;
-
-    assert_eq!(config.approvals_reviewer, ApprovalsReviewer::User);
-    Ok(())
-}
-
-#[tokio::test]
-async fn requirements_disallowing_default_approvals_reviewer_falls_back_to_required_default()
--> std::io::Result<()> {
-    let codex_home = TempDir::new()?;
-
+    std::fs::write(codex_home.path().join(CONFIG_TOML_FILE), contents)?;
     let config = ConfigBuilder::without_managed_config_for_tests()
         .codex_home(codex_home.path().to_path_buf())
         .cloud_config_bundle(
-            CloudConfigBundleFixture::loader_with_enterprise_requirement(
-                r#"allowed_approvals_reviewers = ["guardian_subagent"]"#,
-            ),
+            CloudConfigBundleFixture::loader_with_enterprise_requirement(requirements),
         )
         .build()
         .await?;
 
-    assert_eq!(config.approvals_reviewer, ApprovalsReviewer::AutoReview);
+    assert_eq!(
+        (
+            config.approvals_reviewer,
+            config.requested_approvals_reviewer
+        ),
+        (expected, None)
+    );
     Ok(())
 }
 

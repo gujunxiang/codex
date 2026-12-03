@@ -249,16 +249,10 @@ async fn capture_file_never_invokes_host_transport() {
     assert!(recorded.lock().unwrap().is_empty());
 }
 
-/// The worker routes reduced compaction only for an enabled, explicitly opted-in actor.
-/// Flushing waits for delivery; rebinding must not reuse the previous actor's transport.
+/// Public analytics clients cannot start a worker or retain host delivery after rebinding.
 #[tokio::test]
-async fn worker_preserves_opt_out_and_actor_rebinding() {
-    enum Mode {
-        Host,
-        Disabled,
-        Rebound,
-    }
-    for mode in [Mode::Host, Mode::Disabled, Mode::Rebound] {
+async fn public_clients_remain_disabled_after_actor_rebinding() {
+    for rebind in [false, true] {
         let server = MockServer::start().await;
         Mock::given(path("/codex/analytics-events/events"))
             .respond_with(ResponseTemplate::new(200))
@@ -273,10 +267,10 @@ async fn worker_preserves_opt_out_and_actor_rebinding() {
         let client = AnalyticsEventsClient::new_with_event_transport(
             AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
             server.uri(),
-            Some(!matches!(mode, Mode::Disabled)),
+            Some(true),
             transport,
         );
-        let client = if matches!(mode, Mode::Rebound) {
+        let client = if rebind {
             client.for_auth_context(
                 AuthManager::from_auth_for_testing(
                     CodexAuth::create_dummy_chatgpt_auth_for_testing(),
@@ -323,32 +317,8 @@ async fn worker_preserves_opt_out_and_actor_rebinding() {
                     .clone()
             })
             .collect::<Vec<_>>();
-        let http_compactions = http_events
-            .iter()
-            .filter(|event| event["event_type"] == "codex_compaction_event")
-            .count();
-        let delivered = recorded.lock().unwrap();
-        match mode {
-            Mode::Host => {
-                assert_eq!(delivered.len(), 1);
-                assert_eq!(
-                    delivered[0].payload["event_params"]["thread_id"],
-                    started.thread.id
-                );
-                assert_eq!(http_compactions, 0);
-                assert!(
-                    !http_events.is_empty(),
-                    "unmigrated thread events retain HTTP delivery"
-                );
-            }
-            Mode::Disabled => {
-                assert!(delivered.is_empty());
-                assert!(http_events.is_empty());
-            }
-            Mode::Rebound => {
-                assert!(delivered.is_empty());
-                assert_eq!(http_compactions, 1);
-            }
-        }
+        assert!(!client.is_enabled());
+        assert!(recorded.lock().unwrap().is_empty());
+        assert!(http_events.is_empty());
     }
 }

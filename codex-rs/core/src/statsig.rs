@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use codex_features::Feature;
 use codex_login::AuthManager;
 use codex_login::is_workload_identity_selected;
 use codex_model_provider::ProviderAuthContext;
@@ -45,12 +44,7 @@ impl Config {
     }
 
     fn statsig_key(&self) -> Option<String> {
-        if !self.features.enabled(Feature::StatsigGates) {
-            return None;
-        }
-        option_env!("CODEX_BUNDLED_STATSIG_CLIENT_KEY")
-            .filter(|key| !key.is_empty())
-            .map(str::to_owned)
+        None
     }
 
     /// Installs the flag store for the lifetime of the harness process.

@@ -998,31 +998,66 @@ impl AppServerSession {
         client.codex_home()
     }
 
-    pub(crate) fn prefetch_model_list(&mut self) {
-        let (request, models) = self.request_model_list().remote_handle();
+    // Unlike the in-process server, a local daemon has no launch-specific defaults.
+    fn has_daemon_provider_override(&self) -> bool {
+        self.thread_params_mode == ThreadParamsMode::Embedded
+            && matches!(self.request_handle, AppServerRequestHandle::Remote(_))
+            && self.model_provider_override.is_some()
+    }
+
+    pub(crate) async fn read_startup_account(
+        &mut self,
+        config: &Config,
+    ) -> Result<GetAccountResponse> {
+        // account/read describes the daemon default. An unauthenticated OSS
+        // provider must not inherit its credentials or login failures.
+        if self.has_daemon_provider_override()
+            && !config.model_provider.requires_openai_auth
+            && crate::daemon_startup::is_builtin_oss_provider(&config.model_provider_id)
+        {
+            return Ok(GetAccountResponse {
+                account: None,
+                user_id: None,
+                requires_openai_auth: false,
+                workspace_routing: None,
+            });
+        }
+        self.read_account().await
+    }
+
+    pub(crate) fn prefetch_model_list(&mut self, provider: &str) {
+        let (request, models) = self.request_model_list(provider).remote_handle();
         tokio::spawn(request);
         self.prefetched_model_list = Some(models);
     }
 
     fn request_model_list(
         &mut self,
+        provider: &str,
     ) -> impl Future<Output = Result<models::StartupModels>> + use<> {
         let mode = self.thread_params_mode;
         let handle = self.request_handle();
         let request_id = self.next_request_id();
         let server_version = self.server_version().map(str::to_owned);
+        let provider = self
+            .has_daemon_provider_override()
+            .then(|| provider.to_owned());
         async move {
-            models::startup_list(mode, handle, request_id, server_version.as_deref())
-                .await
-                .map_err(|err| {
-                    bootstrap_request_error("model/list failed during TUI bootstrap", err)
-                })
+            models::startup_list(
+                mode,
+                handle,
+                request_id,
+                server_version.as_deref(),
+                provider,
+            )
+            .await
+            .map_err(|err| bootstrap_request_error("model/list failed during TUI bootstrap", err))
         }
     }
 
     pub(crate) async fn bootstrap(&mut self, config: &Config) -> Result<AppServerBootstrap> {
         let started_at = Instant::now();
-        let account = self.read_account().await?;
+        let account = self.read_startup_account(config).await?;
         let mut bootstrap = self.bootstrap_with_account(config, account).await?;
         bootstrap.duration = started_at.elapsed();
         Ok(bootstrap)
@@ -1033,7 +1068,7 @@ impl AppServerSession {
         config: &Config,
     ) -> Result<AppServerBootstrap> {
         let started_at = Instant::now();
-        let account = self.read_account().await?;
+        let account = self.read_startup_account(config).await?;
         let mut bootstrap = self
             .bootstrap_with_account_inner(config, account, EmptyCatalogFallback::ManagedNewThread)
             .await?;
@@ -1062,7 +1097,7 @@ impl AppServerSession {
         let started_at = Instant::now();
         let models = match self.prefetched_model_list.take() {
             Some(models) => Either::Left(models),
-            None => Either::Right(self.request_model_list()),
+            None => Either::Right(self.request_model_list(&config.model_provider_id)),
         };
         let requirements_request_id = self.next_request_id();
         let (startup_models, requirements, collaboration_modes) = tokio::try_join!(
@@ -1326,12 +1361,17 @@ impl AppServerSession {
                 local_settings,
             );
         }
-        let mut params = thread_start_params_from_config(
+        let mut params = thread_start_params_with_reviewer(
             launch,
             config,
             self.thread_params_mode(),
             remote_cwd_override.or(self.remote_cwd_override.as_deref()),
             session_start_source,
+            choices.as_ref().map_or(
+                startup_launch::StartupApprovalsReviewer::Config,
+                |choices| choices.approvals_reviewer,
+            ),
+            &startup_launch::StartupApprovalPolicy::ResolvedConfig,
         );
         // Visualization text alone would replace any instructions the server couldn't report.
         if defaults_unavailable && config.developer_instructions.is_none() {
@@ -1729,22 +1769,18 @@ impl AppServerSession {
                     .collect(),
                 None => LegacyAppPathString::from_abs_paths(&config.workspace_roots),
             });
-            if permission_mode == ForkPermissionMode::InheritSaved && selected_profile.is_none() {
-                params.approvals_reviewer = None;
-                if let Some(overrides) = params.config.as_mut() {
-                    overrides.remove("approvals_reviewer");
-                }
-            }
         }
-        if self.thread_params_mode() == ThreadParamsMode::Remote
-            && permission_mode == ForkPermissionMode::InheritSaved
-            && selected_profile.is_none()
-        {
-            params.approval_policy = None;
+        if permission_mode == ForkPermissionMode::InheritSaved && selected_profile.is_none() {
             params.approvals_reviewer = None;
-            params.sandbox = None;
-            params.permissions = None;
-            remove_permission_config_overrides(&mut params.config);
+            if let Some(overrides) = params.config.as_mut() {
+                overrides.remove("approvals_reviewer");
+            }
+            if self.thread_params_mode() == ThreadParamsMode::Remote {
+                params.approval_policy = None;
+                params.sandbox = None;
+                params.permissions = None;
+                remove_permission_config_overrides(&mut params.config);
+            }
         } else if let Some(selected_profile) = selected_profile {
             params.runtime_workspace_roots = None;
             params.permissions = Some(selected_profile.profile_id.clone());

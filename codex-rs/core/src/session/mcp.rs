@@ -176,7 +176,7 @@ impl Session {
                         disabled_plugin_ids: &disabled_plugin_ids,
                         environments: McpEnvironmentScope::Selected(&environment_selections),
                     },
-                    &ready_selected_capability_roots,
+                    ready_selected_capability_roots,
                     executor_capability_discovery.as_deref(),
                     executor_capability_discovery_v2.as_deref(),
                 )
@@ -292,23 +292,10 @@ impl Session {
             // Keep current MCP authority even when reusing the step's executor inventory.
             let environments = self.services.turn_environments.snapshot().await;
             let desired = self.latest_mcp_desired_state(auth, environments).await;
-            let selected_capability_roots = self
-                .resolve_selected_capability_roots_for_step(&desired.environments)
-                .await;
-            let ready_selected_capability_roots =
-                Self::ready_selected_capability_roots(&selected_capability_roots);
-            let projection_future = self
-                .host_mcp_projection(
-                    &desired,
-                    &selected_capability_roots,
-                    &ready_selected_capability_roots,
-                    captured_executor_discovery_v2,
-                )
-                .boxed();
             self.publish_mcp_runtime(
                 &desired,
-                projection_future,
-                &ready_selected_capability_roots,
+                self.host_mcp_projection(&desired, captured_executor_discovery_v2)
+                    .boxed(),
                 Some(self.mcp_elicitation_reviewer()),
             )
             .await;
@@ -319,8 +306,27 @@ impl Session {
     async fn host_mcp_projection(
         &self,
         desired: &McpDesiredState,
+        captured_executor_discovery_v2: Option<&[ExecutorCapabilityDiscoveryV2Snapshot]>,
+    ) -> McpRuntimeProjection {
+        let selected_capability_roots = self
+            .resolve_selected_capability_roots_for_step(&desired.environments)
+            .await;
+        let ready_selected_capability_roots =
+            Self::ready_selected_capability_roots(&selected_capability_roots);
+        self.host_mcp_projection_with_roots(
+            desired,
+            &selected_capability_roots,
+            ready_selected_capability_roots,
+            captured_executor_discovery_v2,
+        )
+        .await
+    }
+
+    async fn host_mcp_projection_with_roots(
+        &self,
+        desired: &McpDesiredState,
         selected_capability_roots: &[ResolvedSelectedCapabilityRoot],
-        ready_selected_capability_roots: &[SelectedCapabilityRoot],
+        ready_selected_capability_roots: Vec<SelectedCapabilityRoot>,
         captured_executor_discovery_v2: Option<&[ExecutorCapabilityDiscoveryV2Snapshot]>,
     ) -> McpRuntimeProjection {
         let environment_selections = desired.environments.all_selections();
@@ -435,31 +441,18 @@ impl Session {
         let auth = self.services.auth_manager.auth().await;
         let environments = self.services.turn_environments.snapshot().await;
         let desired = self.latest_mcp_desired_state(auth, environments).await;
-        let selected_capability_roots = self
-            .resolve_selected_capability_roots_for_step(&desired.environments)
-            .await;
-        let ready_selected_capability_roots =
-            Self::ready_selected_capability_roots(&selected_capability_roots);
-        let mcp_projection = self
-            .host_mcp_projection(
-                &desired,
-                &selected_capability_roots,
-                &ready_selected_capability_roots,
-                /*captured_executor_discovery_v2*/ None,
-            )
-            .await;
         let mcp_projection = self
             .project_selected_environment_mcp_servers(
                 &desired.config,
                 &desired.environments,
-                std::future::ready(mcp_projection).boxed(),
+                self.host_mcp_projection(&desired, /*captured_executor_discovery_v2*/ None)
+                    .boxed(),
             )
             .await;
         let selected_plugins = mcp_projection.selected_plugins.clone();
         let input = self.build_mcp_runtime_input(
             &desired,
             mcp_projection,
-            &ready_selected_capability_roots,
             Some(self.mcp_elicitation_reviewer()),
         );
         anyhow::ensure!(
@@ -948,18 +941,15 @@ impl Session {
             )
             .await;
         let desired = self.latest_mcp_desired_state(auth, environments).await;
-        let mcp_projection = self
-            .host_mcp_projection(
-                &desired,
-                &selected_capability_roots,
-                &ready_selected_capability_roots,
-                /*captured_executor_discovery_v2*/ None,
-            )
-            .await;
         self.publish_mcp_runtime(
             &desired,
-            std::future::ready(mcp_projection).boxed(),
-            &ready_selected_capability_roots,
+            self.host_mcp_projection_with_roots(
+                &desired,
+                &selected_capability_roots,
+                ready_selected_capability_roots,
+                /*captured_executor_discovery_v2*/ None,
+            )
+            .boxed(),
             elicitation_reviewer,
         )
         .await;
@@ -1092,18 +1082,27 @@ async fn review_guardian_mcp_elicitation(
 
     // The invocation identifies the tool event, but a nested elicitation can
     // review a different action and connector than the enclosing JavaScript.
-    let (originating_call_id, guardian_scope) = if let Some(call_id) = call_id
+    let (originating_call_id, guardian_scope, invocation_trace) = if let Some(call_id) = call_id
         && let Some(McpToolApprovalContext {
             invocation: Some(invocation),
+            invocation_trace,
             metadata,
             ..
         }) = approval_context.as_deref()
         && invocation.server == request.server_name
         && is_node_repl_backed_connector(&invocation.server, metadata.connector_id.as_deref())
     {
-        (Some(call_id), GuardianScope::ComputerUse)
+        (
+            Some(call_id),
+            GuardianScope::ComputerUse,
+            invocation_trace.as_ref(),
+        )
     } else {
-        (None, GuardianScope::for_mcp_server(&request.server_name))
+        (
+            None,
+            GuardianScope::for_mcp_server(&request.server_name),
+            None,
+        )
     };
 
     let require_synchronous_review = approval_context.is_none()
@@ -1324,6 +1323,16 @@ async fn review_guardian_mcp_elicitation(
         *prompt_permissions = Some(permissions);
     }
     let declined_reason = guardian_request.request.as_ref().err().cloned();
+    let review_span = if let Some(invocation) = invocation_trace
+        && let Some(traceparent) = request.traceparent.as_deref()
+        && let Some(parent) = invocation.verified_callback_parent(traceparent)
+    {
+        let span = info_span!("guardian.mcp.elicitation");
+        codex_otel::set_parent_from_context(&span, parent);
+        span
+    } else {
+        tracing::Span::none()
+    };
     // Release the registry entry before awaiting review. The tool owns its lifetime.
     drop(approval_context);
     let decision = crate::guardian::decide_approval(
@@ -1343,6 +1352,7 @@ async fn review_guardian_mcp_elicitation(
             require_synchronous_review,
         },
     )
+    .instrument(review_span)
     .await;
     Ok(decision.map(|decision| {
         if let Some(reason) = declined_reason {
