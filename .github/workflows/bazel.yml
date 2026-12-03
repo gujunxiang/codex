@@ -458,6 +458,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # This job cold-builds the release graph; without upstream's Bazel remote
+    # cache it exceeds the timeout on hosted fork runners.
+    if: github.repository == 'openai/codex'
     timeout-minutes: 90
     strategy:
       fail-fast: false

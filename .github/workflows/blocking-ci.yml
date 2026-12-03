@@ -15,13 +15,16 @@ jobs:
       contents: read
       id-token: write
     name: Bazel
+    # Upstream's Bazel suite depends on a remote cache that forks cannot use;
+    # cold builds exceed the job timeouts on hosted runners.
+    if: github.repository == 'openai/codex'
     uses: ./.github/workflows/bazel.yml
     secrets: inherit
 
   bazel-result:
     name: Bazel result
     needs: bazel
-    if: ${{ always() }}
+    if: ${{ always() && github.repository == 'openai/codex' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Require the Bazel workflow to succeed

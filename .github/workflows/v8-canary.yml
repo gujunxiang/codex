@@ -77,7 +77,8 @@ jobs:
     name: Build ${{ matrix.variant }} ${{ matrix.target }}
     needs: metadata
     # Metadata always runs; only relevant changes pay for the large matrix.
-    if: ${{ needs.metadata.outputs.canary_required == 'true' }}
+    # Forks lack the upstream Bazel cache and cannot finish these builds.
+    if: ${{ github.repository == 'openai/codex' && needs.metadata.outputs.canary_required == 'true' }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read

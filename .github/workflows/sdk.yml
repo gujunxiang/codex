@@ -42,6 +42,8 @@ jobs:
       contents: read
       id-token: write
     # Keep the Bazel CLI build advisory until the public build and cache rollout is verified.
+    # Forks lack the upstream Bazel cache and cannot finish within the timeout.
+    if: github.repository == 'openai/codex'
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 90
