@@ -2,36 +2,45 @@ name: package
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Build only this target (empty builds every target)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: package
+  group: package-${{ github.event.inputs.target || 'all' }}
   cancel-in-progress: true
 
 jobs:
+  setup:
+    name: Resolve targets
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Resolve target matrix
+        id: matrix
+        env:
+          TARGET: ${{ github.event.inputs.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          filtered="$(python3 -c 'import json,os; targets=[{"os":"windows","runner":"windows-latest","target":"x86_64-pc-windows-msvc"},{"os":"linux","runner":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu"},{"os":"linux","runner":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu"},{"os":"macos","runner":"macos-15-intel","target":"aarch64-apple-darwin"}]; wanted=os.environ.get("TARGET",""); picked=[t for t in targets if not wanted or t["target"]==wanted]; assert picked, f"unknown target: {wanted}"; print(json.dumps(picked))')"
+          echo "matrix={\"include\":${filtered}}" >> "$GITHUB_OUTPUT"
+
   build:
     name: Package ${{ matrix.target }}
+    needs: setup
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: linux
-            runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - os: linux
-            runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-          - os: macos
-            # Cross-compile: macOS arm64 hosted runners are often unavailable.
-            runner: macos-15-intel
-            target: aarch64-apple-darwin
-          - os: windows
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
     env:
       CODEX_REPO_ROOT: ${{ github.workspace }}
       TARGET: ${{ matrix.target }}
