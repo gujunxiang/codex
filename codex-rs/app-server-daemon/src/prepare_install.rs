@@ -518,9 +518,12 @@ fn package_tree(
         // The Unix installer adds this alias outside the package layout.
         if cfg!(unix)
             && relative == Path::new("codex")
-            && std::fs::read_link(&path).ok().as_deref().is_some_and(|target| {
-                target == Path::new("bin/konex") || target == Path::new("bin/codex")
-            })
+            && std::fs::read_link(&path)
+                .ok()
+                .as_deref()
+                .is_some_and(|target| {
+                    target == Path::new("bin/konex") || target == Path::new("bin/codex")
+                })
         {
             continue;
         }

@@ -230,9 +230,12 @@ pub(crate) async fn prune(daemon: &Daemon, root: &Path, settings: &DaemonSetting
             // The Unix installer adds this alias; it never traverses outside the release.
             #[cfg(unix)]
             if child == path.join("codex")
-                && std::fs::read_link(&child).ok().as_deref().is_some_and(|target| {
-                    target == Path::new("bin/konex") || target == Path::new("bin/codex")
-                })
+                && std::fs::read_link(&child)
+                    .ok()
+                    .as_deref()
+                    .is_some_and(|target| {
+                        target == Path::new("bin/konex") || target == Path::new("bin/codex")
+                    })
             {
                 continue;
             }
