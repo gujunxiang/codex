@@ -69,6 +69,13 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             binutils pkg-config libcap-dev
 
+      # ubuntu-22.04 ships Python 3.10, which lacks tomllib used by the
+      # rusty_v8 helper scripts.
+      - uses: actions/setup-python@v5
+        if: matrix.os == 'linux'
+        with:
+          python-version: "3.12"
+
       - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
         with:
           targets: ${{ matrix.target }}
