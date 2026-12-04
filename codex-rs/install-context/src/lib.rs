@@ -8,10 +8,12 @@ use semver::Version;
 use serde::Deserialize;
 
 const BIN_DIRNAME: &str = "bin";
-const CODE_MODE_HOST_EXECUTABLE_NAME: &str = if cfg!(windows) {
-    "codex-code-mode-host.exe"
+// The fork ships helpers under `konex-*`; keep accepting `codex-*` so older
+// packages and upstream layouts keep working.
+const CODE_MODE_HOST_EXECUTABLE_NAMES: [&str; 2] = if cfg!(windows) {
+    ["konex-code-mode-host.exe", "codex-code-mode-host.exe"]
 } else {
-    "codex-code-mode-host"
+    ["konex-code-mode-host", "codex-code-mode-host"]
 };
 const PACKAGE_METADATA_FILENAME: &str = "codex-package.json";
 const PATH_DIRNAME: &str = "codex-path";
@@ -174,11 +176,16 @@ impl InstallContext {
 
     pub fn code_mode_host_program(&self) -> PathBuf {
         // prefer the one packed under codex-resources
-        self.bundled_resource(CODE_MODE_HOST_EXECUTABLE_NAME)
-            .map_or_else(
-                || self.code_mode_host_program_from_exe(std::env::current_exe().ok().as_deref()),
-                AbsolutePathBuf::into_path_buf,
-            )
+        self.code_mode_host_resource().map_or_else(
+            || self.code_mode_host_program_from_exe(std::env::current_exe().ok().as_deref()),
+            AbsolutePathBuf::into_path_buf,
+        )
+    }
+
+    fn code_mode_host_resource(&self) -> Option<AbsolutePathBuf> {
+        CODE_MODE_HOST_EXECUTABLE_NAMES
+            .iter()
+            .find_map(|name| self.bundled_resource(name))
     }
 
     fn code_mode_host_program_from_exe(&self, current_exe: Option<&Path>) -> PathBuf {
@@ -192,16 +199,16 @@ impl InstallContext {
                 .and_then(canonical_absolute_path)
         };
         if let Some(executable_dir) = executable_dir {
-            let executable = executable_dir.join(CODE_MODE_HOST_EXECUTABLE_NAME);
+            let executable = code_mode_host_path(executable_dir.as_path());
             if executable.is_file() {
-                return executable.into_path_buf();
+                return executable;
             }
         }
 
         current_exe
             .and_then(Path::parent)
-            .map(|parent| parent.join(CODE_MODE_HOST_EXECUTABLE_NAME))
-            .unwrap_or_else(|| PathBuf::from(CODE_MODE_HOST_EXECUTABLE_NAME))
+            .map(code_mode_host_path)
+            .unwrap_or_else(|| PathBuf::from(CODE_MODE_HOST_EXECUTABLE_NAMES[0]))
     }
 
     pub fn bundled_resource(&self, file_name: impl AsRef<Path>) -> Option<AbsolutePathBuf> {
@@ -348,6 +355,14 @@ fn standalone_platform() -> StandalonePlatform {
 
 fn existing_dir(path: AbsolutePathBuf) -> Option<AbsolutePathBuf> {
     path.is_dir().then_some(path)
+}
+
+fn code_mode_host_path(dir: &Path) -> PathBuf {
+    CODE_MODE_HOST_EXECUTABLE_NAMES
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| dir.join(CODE_MODE_HOST_EXECUTABLE_NAMES[0]))
 }
 
 fn default_rg_command() -> PathBuf {

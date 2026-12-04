@@ -45,6 +45,7 @@ def build_package_dir(
     path_dir.mkdir()
 
     entrypoint_name = variant.entrypoint_name(spec)
+    exec_server_name = variant.exec_server_name(spec)
     copy_executable(
         inputs.entrypoint_bin,
         bin_dir / entrypoint_name,
@@ -52,12 +53,12 @@ def build_package_dir(
     )
     copy_executable(
         inputs.code_mode_host_bin,
-        bin_dir / f"codex-code-mode-host{spec.exe_suffix}",
+        bin_dir / variant.code_mode_host_name(spec),
         is_windows=spec.is_windows,
     )
     copy_executable(
         inputs.exec_server_bin,
-        bin_dir / f"codex-exec-server{spec.exe_suffix}",
+        bin_dir / exec_server_name,
         is_windows=spec.is_windows,
     )
     copy_executable(inputs.rg_bin, path_dir / spec.rg_name, is_windows=spec.is_windows)
@@ -85,7 +86,7 @@ def build_package_dir(
         "target": spec.target,
         "variant": variant.name,
         "entrypoint": f"bin/{entrypoint_name}",
-        "execServer": f"bin/codex-exec-server{spec.exe_suffix}",
+        "execServer": f"bin/{exec_server_name}",
         "resourcesDir": "codex-resources",
         "pathDir": "codex-path",
     }
@@ -119,7 +120,7 @@ def validate_package_dir(
         "target": spec.target,
         "variant": variant.name,
         "entrypoint": f"bin/{variant.entrypoint_name(spec)}",
-        "execServer": f"bin/codex-exec-server{spec.exe_suffix}",
+        "execServer": f"bin/{variant.exec_server_name(spec)}",
         "resourcesDir": "codex-resources",
         "pathDir": "codex-path",
     }
@@ -132,8 +133,8 @@ def validate_package_dir(
 
     required_files = [
         Path("bin") / variant.entrypoint_name(spec),
-        Path("bin") / f"codex-code-mode-host{spec.exe_suffix}",
-        Path("bin") / f"codex-exec-server{spec.exe_suffix}",
+        Path("bin") / variant.code_mode_host_name(spec),
+        Path("bin") / variant.exec_server_name(spec),
         Path("codex-path") / spec.rg_name,
     ]
     executable_files = list(required_files)

@@ -2,10 +2,12 @@
 
 ROOT_OF_EXTRACTED_PACKAGE
 ├── bin
-│   ├── codex[.exe]                       # CLI package only
+│   ├── konex[.exe]                       # CLI package only
 │   ├── codex-app-server[.exe]            # app-server package only
-│   ├── codex-code-mode-host[.exe]
-│   └── codex-exec-server[.exe]
+│   ├── konex-code-mode-host[.exe]        # CLI package
+│   ├── codex-code-mode-host[.exe]        # app-server package
+│   ├── konex-exec-server[.exe]           # CLI package
+│   └── codex-exec-server[.exe]           # app-server package
 ├── codex-package.json
 ├── codex-path
 │   └── rg[.exe]
@@ -78,8 +80,8 @@ def test_packaged_executor_initializes_and_enforces_sandbox(
     """Each package re-enters its executor helpers and enforces filesystem/process policy."""
     root = getattr(package, variant)
     windows = "windows" in package.target
-    suffix = ".exe" if windows else ""
-    executor = root / "bin" / f"codex-exec-server{suffix}"
+    metadata = json.loads((root / "codex-package.json").read_text())
+    executor = root / metadata["execServer"]
     directory = package.directory / f"{variant}-executor-sandbox"
     directory.mkdir()
     workspace = directory / "workspace"
@@ -314,8 +316,8 @@ def test_packaged_executor_matches_subcommand_startup(
         "TEMP": str(temporary),
         "TMP": str(temporary),
     }
-    suffix = ".exe" if "windows" in package.target else ""
-    executor = package.cli_root / "bin" / f"codex-exec-server{suffix}"
+    metadata = json.loads((package.cli_root / "codex-package.json").read_text())
+    executor = package.cli_root / metadata["execServer"]
     for arguments in [
         ["--strict-config", "--listen", "stdio"],
         ["-c", "unknown_executor_option=true", "--strict-config", "--listen", "stdio"],
@@ -542,7 +544,7 @@ def test_windows_debug_symbols_resolve_packaged_code(
     shutil.copy2(code_mode_host_debug_symbols, cargo_symbols)
     symbols = (code_mode_host_debug_symbols, cargo_symbols)
     host = code_mode_host_debug_symbols.with_suffix(".exe")
-    shutil.copy2(package.cli.with_name("codex-code-mode-host.exe"), host)
+    shutil.copy2(package.cli.with_name("konex-code-mode-host.exe"), host)
     result = subprocess.run(
         ["dumpbin", "/PDBPATH", str(host)],
         cwd=package.directory,

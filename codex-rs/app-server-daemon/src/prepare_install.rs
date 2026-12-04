@@ -172,12 +172,19 @@ async fn prepare_from_package(
     } else {
         "bin/codex"
     };
+    // The fork's packages use `konex`; accept the upstream `codex` name too.
+    let accepted_entrypoints = if cfg!(windows) {
+        ["bin/konex.exe", "bin/codex.exe"]
+    } else {
+        ["bin/konex", "bin/codex"]
+    };
     let source_entrypoint = metadata["entrypoint"].as_str().unwrap_or_default();
     let winget = cfg!(windows)
         && metadata["layoutVersion"] == 1
         && source_entrypoint == format!("codex-{target}.exe");
     anyhow::ensure!(
-        metadata["target"] == target && (source_entrypoint == entrypoint || winget),
+        metadata["target"] == target
+            && (accepted_entrypoints.contains(&source_entrypoint) || winget),
         "the CLI package does not match this platform or executable"
     );
     validate_package(source, source_entrypoint)?;
@@ -569,11 +576,16 @@ fn stable_version(value: &str) -> Option<semver::Version> {
 }
 
 fn validate_package(root: &Path, entrypoint: &str) -> Result<()> {
-    let code_mode_host = Path::new(entrypoint).with_file_name(if cfg!(windows) {
-        "codex-code-mode-host.exe"
+    let code_mode_host_names = if cfg!(windows) {
+        ["konex-code-mode-host.exe", "codex-code-mode-host.exe"]
     } else {
-        "codex-code-mode-host"
-    });
+        ["konex-code-mode-host", "codex-code-mode-host"]
+    };
+    let code_mode_host = code_mode_host_names
+        .iter()
+        .map(|name| Path::new(entrypoint).with_file_name(name))
+        .find(|path| root.join(path).is_file())
+        .unwrap_or_else(|| Path::new(entrypoint).with_file_name(code_mode_host_names[0]));
     let code_mode_host = code_mode_host.to_string_lossy();
     let mut names = vec![
         "codex-package.json",

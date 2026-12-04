@@ -7,6 +7,8 @@ use pretty_assertions::assert_eq;
 use std::fs;
 
 const TEST_RESOURCE_NAME: &str = "codex-test-helper";
+// Packaged helpers use the `konex-` prefix; legacy layouts used `codex-`.
+const CODE_MODE_HOST_EXECUTABLE_NAME: &str = CODE_MODE_HOST_EXECUTABLE_NAMES[0];
 
 #[test]
 fn code_mode_host_program_prefers_package_resource_over_legacy_binary() -> std::io::Result<()> {
