@@ -217,9 +217,7 @@ int main(void) {
                             {
                                 "rg": (package_dir / "codex-path" / "rg").read_bytes(),
                                 "executor": (
-                                    package_dir
-                                    / "bin"
-                                    / variant.exec_server_name(spec)
+                                    package_dir / "bin" / variant.exec_server_name(spec)
                                 ).read_bytes(),
                             },
                             {
