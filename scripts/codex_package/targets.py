@@ -38,12 +38,19 @@ class PackageVariant:
     name: str
     cargo_bin: str
     executable_stem: str
+    helper_prefix: str = "codex"
 
     def cargo_output_name(self, spec: TargetSpec) -> str:
         return f"{self.cargo_bin}{spec.exe_suffix}"
 
     def entrypoint_name(self, spec: TargetSpec) -> str:
         return f"{self.executable_stem}{spec.exe_suffix}"
+
+    def code_mode_host_name(self, spec: TargetSpec) -> str:
+        return f"{self.helper_prefix}-code-mode-host{spec.exe_suffix}"
+
+    def exec_server_name(self, spec: TargetSpec) -> str:
+        return f"{self.helper_prefix}-exec-server{spec.exe_suffix}"
 
 
 @dataclass(frozen=True)
@@ -61,7 +68,8 @@ PACKAGE_VARIANTS: dict[str, PackageVariant] = {
     "codex": PackageVariant(
         name="codex",
         cargo_bin="konex",
-        executable_stem="codex",
+        executable_stem="konex",
+        helper_prefix="konex",
     ),
     "codex-app-server": PackageVariant(
         name="codex-app-server",

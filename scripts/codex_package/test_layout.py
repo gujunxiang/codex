@@ -77,7 +77,7 @@ int main(void) {
                         # Preserved prebuilt inputs must not even need a strip tool.
                         command.extend(("--strip-tool", str(root / "absent-strip")))
                     subprocess.run(command, check=True, capture_output=True)
-                    for name in ("codex", "codex-code-mode-host", "codex-exec-server"):
+                    for name in ("konex", "konex-code-mode-host", "konex-exec-server"):
                         executable = package / "bin" / name
                         self.assertEqual(
                             subprocess.check_output([str(executable)]),
@@ -204,7 +204,9 @@ int main(void) {
                             with tarfile.open(
                                 fileobj=io.BytesIO(data), mode="r:*"
                             ) as archive:
-                                member = archive.getmember("bin/codex-exec-server")
+                                member = archive.getmember(
+                                    f"bin/{variant.exec_server_name(spec)}"
+                                )
                                 self.assertTrue(member.mode & 0o111)
                                 self.assertEqual(
                                     archive.extractfile(member).read(),
@@ -215,7 +217,7 @@ int main(void) {
                             {
                                 "rg": (package_dir / "codex-path" / "rg").read_bytes(),
                                 "executor": (
-                                    package_dir / "bin/codex-exec-server"
+                                    package_dir / "bin" / variant.exec_server_name(spec)
                                 ).read_bytes(),
                             },
                             {
