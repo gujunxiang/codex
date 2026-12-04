@@ -187,6 +187,13 @@ async fn prepare_from_package(
             && (accepted_entrypoints.contains(&source_entrypoint) || winget),
         "the CLI package does not match this platform or executable"
     );
+    // Non-WinGet packages keep the entrypoint recorded in their manifest; the
+    // WinGet archive reverses its root filenames into `bin/codex[.exe]`.
+    let installed_entrypoint = if winget {
+        entrypoint.to_string()
+    } else {
+        source_entrypoint.to_string()
+    };
     validate_package(source, source_entrypoint)?;
     // A local build may replace the executable while confirmation is pending.
     let running_identity = managed_install::executable_identity(running_exe).await?;
@@ -307,9 +314,9 @@ async fn prepare_from_package(
     } else {
         digest
     };
-    validate_package(stage.path(), entrypoint)?;
+    validate_package(stage.path(), &installed_entrypoint)?;
     let binary_version =
-        managed_install::managed_codex_version(&stage.path().join(entrypoint)).await?;
+        managed_install::managed_codex_version(&stage.path().join(&installed_entrypoint)).await?;
     anyhow::ensure!(
         !stable || version == binary_version,
         "the CLI package version does not match its executable"
@@ -324,7 +331,7 @@ async fn prepare_from_package(
     // directory intact and use a distinct, reusable local release name.
     while mode == InstallMode::Replace
         && release.is_dir()
-        && !release.join(entrypoint).try_exists()?
+        && !release.join(&installed_entrypoint).try_exists()?
     {
         let alternate = blake3::hash(name.as_bytes());
         name = format!("local-{alternate}-{target}");
@@ -384,7 +391,7 @@ async fn prepare_from_package(
     } else {
         #[cfg(unix)]
         if !stage.path().join("codex").exists() {
-            std::os::unix::fs::symlink("bin/codex", stage.path().join("codex"))?;
+            std::os::unix::fs::symlink(&installed_entrypoint, stage.path().join("codex"))?;
         }
         #[cfg(windows)]
         windows::publish_release(stage.path(), &release).await?;
@@ -409,7 +416,7 @@ async fn prepare_from_package(
     );
     #[cfg(windows)]
     if backend.is_some() {
-        crate::backend::windows::ensure_detached_launch(&release.join(entrypoint))?;
+        crate::backend::windows::ensure_detached_launch(&release.join(&installed_entrypoint))?;
     }
     if mode == InstallMode::Replace && installed {
         crate::update_policy::ensure_allowed(daemon).await?;
@@ -480,7 +487,7 @@ async fn prepare_from_package(
             update_pid_file: daemon
                 .update_pid_file
                 .with_file_name(crate::DAEMON_UPDATE_PID_FILE_NAME),
-            managed_codex_bin: root.join("current").join(entrypoint),
+            managed_codex_bin: root.join("current").join(&installed_entrypoint),
             ..daemon.clone()
         };
         selected.start_managed_backend(settings).await.context(
@@ -511,7 +518,12 @@ fn package_tree(
         // The Unix installer adds this alias outside the package layout.
         if cfg!(unix)
             && relative == Path::new("codex")
-            && std::fs::read_link(&path).ok().as_deref() == Some(Path::new("bin/codex"))
+            && std::fs::read_link(&path)
+                .ok()
+                .as_deref()
+                .is_some_and(|target| {
+                    target == Path::new("bin/konex") || target == Path::new("bin/codex")
+                })
         {
             continue;
         }
