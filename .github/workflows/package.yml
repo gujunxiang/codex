@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          filtered="$(python3 -c 'import json,os; targets=[{"os":"windows","runner":"windows-latest","target":"x86_64-pc-windows-msvc"},{"os":"linux","runner":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},{"os":"linux","runner":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu"},{"os":"macos","runner":"macos-15-intel","target":"aarch64-apple-darwin"}]; wanted=os.environ.get("TARGET",""); picked=[t for t in targets if not wanted or t["target"]==wanted]; assert picked, f"unknown target: {wanted}"; print(json.dumps(picked))')"
+          filtered="$(python3 -c 'import json,os; targets=[{"os":"windows","runner":"windows-latest","target":"x86_64-pc-windows-msvc"},{"os":"linux","runner":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},{"os":"linux","runner":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu"},{"os":"macos","runner":"macos-15","target":"aarch64-apple-darwin"}]; wanted=os.environ.get("TARGET",""); picked=[t for t in targets if not wanted or t["target"]==wanted]; assert picked, f"unknown target: {wanted}"; print(json.dumps(picked))')"
           echo "matrix={\"include\":${filtered}}" >> "$GITHUB_OUTPUT"
 
   build:
@@ -44,6 +44,9 @@ jobs:
     env:
       CODEX_REPO_ROOT: ${{ github.workspace }}
       TARGET: ${{ matrix.target }}
+      # Packaged binaries are stripped before upload, so debug info would only
+      # slow down codegen and grow the cargo cache.
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -62,12 +65,22 @@ jobs:
 
       - name: Install Linux build dependencies
         if: matrix.os == 'linux'
+        timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -y
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            binutils pkg-config libcap-dev
+          # A hung apt mirror previously left a runner stuck for hours, so bound
+          # every attempt and retry before failing the job.
+          for attempt in 1 2 3; do
+            if timeout 300 sudo apt-get update -y \
+              && timeout 300 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                binutils pkg-config libcap-dev; then
+              exit 0
+            fi
+            echo "apt attempt ${attempt} failed; retrying" >&2
+            sleep 10
+          done
+          exit 1
 
       # ubuntu-22.04 ships Python 3.10, which lacks tomllib used by the
       # rusty_v8 helper scripts.
