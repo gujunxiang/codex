@@ -31,6 +31,14 @@ jobs:
           if [[ "${{ github.event_name }}" == "pull_request" ]]; then
             base='${{ github.event.pull_request.base.sha }}'
             head='${{ github.event.pull_request.head.sha }}'
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            # Manual runs have no push "before" SHA. Validate the branch
+            # against the merge base with main instead.
+            if ! git rev-parse --verify origin/main >/dev/null 2>&1; then
+              git fetch origin main
+            fi
+            base="$(git merge-base origin/main HEAD)"
+            head='${{ github.sha }}'
           else
             base='${{ github.event.before }}'
             head='${{ github.sha }}'
