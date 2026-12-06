@@ -30,7 +30,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CARGO_TOML = REPO_ROOT / "codex-rs" / "Cargo.toml"
 CARGO_LOCK = REPO_ROOT / "codex-rs" / "Cargo.lock"
-UPSTREAM_TAGS = "https://api.github.com/repos/openai/codex/git/matching-refs/tags/rust-v"
+UPSTREAM_TAGS = (
+    "https://api.github.com/repos/openai/codex/git/matching-refs/tags/rust-v"
+)
 TAG_PREFIX = "rust-v"
 STABLE_VERSION = re.compile(r"\d+\.\d+\.\d+")
 WORKSPACE_SECTION = re.compile(r"(?ms)^\[workspace\.package\]\n.*?(?=^\[|\Z)")
