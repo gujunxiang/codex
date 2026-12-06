@@ -11,48 +11,72 @@ Usage::
     python3 scripts/sync_upstream_version.py              # latest stable rust-v*
     python3 scripts/sync_upstream_version.py --version 0.175.0
     python3 scripts/sync_upstream_version.py --check      # non-zero if behind
+    python3 scripts/sync_upstream_version.py --print-latest
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
+import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CARGO_TOML = REPO_ROOT / "codex-rs" / "Cargo.toml"
 CARGO_LOCK = REPO_ROOT / "codex-rs" / "Cargo.lock"
-UPSTREAM_RELEASES = "https://api.github.com/repos/openai/codex/releases?per_page=100"
+UPSTREAM_TAGS = "https://api.github.com/repos/openai/codex/git/matching-refs/tags/rust-v"
 TAG_PREFIX = "rust-v"
 STABLE_VERSION = re.compile(r"\d+\.\d+\.\d+")
 WORKSPACE_SECTION = re.compile(r"(?ms)^\[workspace\.package\]\n.*?(?=^\[|\Z)")
 PACKAGE_BLOCK = re.compile(r"(?ms)^\[\[package\]\]\n.*?(?=^\[\[package\]\]\n|\Z)")
 
 
-def latest_release_version() -> str:
-    request = urllib.request.Request(
-        UPSTREAM_RELEASES,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "version-sync",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        releases = json.load(response)
+def fetch_json(url: str, headers: dict[str, str]) -> object:
+    for attempt in range(1, 4):
+        try:
+            request = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.load(response)
+        except (urllib.error.URLError, http.client.HTTPException) as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code < 500:
+                raise
+            if attempt == 3:
+                raise
+            time.sleep(2**attempt)
+    raise AssertionError("unreachable")
 
-    versions = []
-    for release in releases:
-        tag = release.get("tag_name", "")
-        if release.get("draft") or release.get("prerelease"):
+
+def latest_release_version() -> str:
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "version-sync",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    refs = fetch_json(UPSTREAM_TAGS, headers)
+    if not isinstance(refs, list):
+        raise SystemExit(f"Unexpected GitHub tag response for {UPSTREAM_TAGS}")
+
+    versions: list[str] = []
+    tag_prefix = f"refs/tags/{TAG_PREFIX}"
+    for entry in refs:
+        if not isinstance(entry, dict):
             continue
-        if not tag.startswith(TAG_PREFIX):
+        ref = entry.get("ref", "")
+        if not isinstance(ref, str) or not ref.startswith(tag_prefix):
             continue
-        version = tag[len(TAG_PREFIX) :]
+        version = ref[len(tag_prefix) :]
         if STABLE_VERSION.fullmatch(version):
             versions.append(version)
+
     if not versions:
         raise SystemExit("No stable rust-v release found upstream")
     return max(versions, key=version_key)
@@ -115,7 +139,25 @@ def main() -> int:
         action="store_true",
         help="exit non-zero when the workspace is not on the target version",
     )
+    parser.add_argument(
+        "--print-latest",
+        action="store_true",
+        help="print the latest stable upstream rust-v version and exit",
+    )
+    parser.add_argument(
+        "--print-current",
+        action="store_true",
+        help="print the current workspace version and exit",
+    )
     args = parser.parse_args()
+
+    if args.print_latest:
+        print(latest_release_version())
+        return 0
+
+    if args.print_current:
+        print(workspace_version(CARGO_TOML.read_text(encoding="utf-8")))
+        return 0
 
     target = args.version or latest_release_version()
     if not STABLE_VERSION.fullmatch(target):

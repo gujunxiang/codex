@@ -1,0 +1,419 @@
+name: sync-upstream
+
+# Track the latest stable openai/codex release, merge its rust-vX.Y.Z tag into
+# a branch, align the workspace version, let CI validate it, then merge and
+# package. Upstream main stays at 0.0.0, so merging main cannot provide a
+# usable release version.
+on:
+  schedule:
+    # UTC 02:00 = 10:00 Asia/Shanghai.
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upstream stable version to sync (empty uses the latest rust-v release)"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Merge and validate locally without pushing, opening a PR, or packaging"
+        required: false
+        default: false
+        type: boolean
+      force:
+        description: "Re-run the sync even when the workspace already matches the target version"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: write
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync upstream stable release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configure git identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Resolve target version
+        id: resolve
+        shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          target="${REQUESTED_VERSION}"
+          if [[ -z "$target" ]]; then
+            target="$(python3 scripts/sync_upstream_version.py --print-latest)"
+          fi
+          if [[ ! "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid stable version: $target"
+            exit 1
+          fi
+
+          current="$(python3 scripts/sync_upstream_version.py --print-current)"
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+
+          if [[ "$current" == "$target" && "$FORCE" == "true" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Forcing a re-sync of upstream ${target}."
+            exit 0
+          fi
+
+          if ! python3 - "$current" "$target" <<'PY'
+          import sys
+
+          current = tuple(int(part) for part in sys.argv[1].split("."))
+          target = tuple(int(part) for part in sys.argv[2].split("."))
+          sys.exit(0 if current < target else 1)
+          PY
+          then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Workspace version ${current} is already at or ahead of upstream ${target}; nothing to sync."
+            exit 0
+          fi
+
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "Workspace version ${current} will be synced to upstream ${target}."
+
+      - name: Check for an existing sync PR
+        id: existing
+        if: steps.resolve.outputs.changed == 'true'
+        shell: bash
+        env:
+          TARGET: ${{ steps.resolve.outputs.target }}
+        run: |
+          set -euo pipefail
+          pr="$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --search "sync upstream v${TARGET} in:title" \
+            --json url \
+            --jq '.[0].url // empty')"
+          if [[ -n "$pr" ]]; then
+            echo "pr=$pr" >> "$GITHUB_OUTPUT"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "An open sync PR already exists: $pr"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge upstream release tag
+        id: merge
+        if: steps.resolve.outputs.changed == 'true' && steps.existing.outputs.skip != 'true'
+        shell: bash
+        env:
+          TARGET: ${{ steps.resolve.outputs.target }}
+        run: |
+          set -euo pipefail
+
+          git remote add upstream https://github.com/openai/codex.git \
+            || git remote set-url upstream https://github.com/openai/codex.git
+          git fetch --no-tags upstream \
+            "+refs/tags/rust-v${TARGET}:refs/tags/rust-v${TARGET}"
+
+          branch="sync/upstream-v${TARGET}-${GITHUB_RUN_ID}"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          git switch -c "$branch"
+
+          if git merge --no-edit "rust-v${TARGET}"; then
+            echo "conflict=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          conflicts="$(git diff --name-only --diff-filter=U | tr '\n' ' ')"
+          git merge --abort || true
+          echo "conflict=true" >> "$GITHUB_OUTPUT"
+          echo "conflicts=$conflicts" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Upstream sync conflict: v${TARGET}"
+            echo ""
+            echo "Could not merge \`rust-v${TARGET}\` into \`main\`."
+            echo ""
+            echo "Conflicting files:"
+            echo '```'
+            echo "${conflicts}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          issue_title="Upstream sync conflict: v${TARGET}"
+          issue_body="$(printf 'The scheduled upstream sync could not merge `rust-v%s`.\n\nConflicting files:\n\n```\n%s\n```\n\nRun: %s/%s/actions/runs/%s\n' \
+            "$TARGET" "$conflicts" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
+          issue_number="$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --search "Upstream sync conflict v${TARGET} in:title" \
+            --json number \
+            --jq '.[0].number // empty')"
+          if [[ -n "$issue_number" ]]; then
+            gh issue comment "$issue_number" --repo "$GITHUB_REPOSITORY" --body "$issue_body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$issue_title" --body "$issue_body"
+          fi
+
+          echo "::error::Merge conflict with rust-v${TARGET}: ${conflicts}"
+          exit 1
+
+      - name: Align workspace version
+        if: steps.merge.outputs.conflict == 'false'
+        shell: bash
+        env:
+          TARGET: ${{ steps.resolve.outputs.target }}
+        run: |
+          set -euo pipefail
+          python3 scripts/sync_upstream_version.py --version "$TARGET"
+          python3 scripts/sync_upstream_version.py --version "$TARGET" --check
+          git diff --check
+
+      - name: Validate Cargo manifests
+        if: steps.merge.outputs.conflict == 'false'
+        uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
+        with:
+          toolchain: 1.99.1
+
+      - name: Check Cargo metadata
+        if: steps.merge.outputs.conflict == 'false'
+        working-directory: codex-rs
+        shell: bash
+        run: cargo metadata --locked --no-deps --format-version 1 > /dev/null
+
+      - name: Install Linux build dependencies
+        if: steps.merge.outputs.conflict == 'false'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config libcap-dev
+
+      - name: Set up rusty_v8
+        if: steps.merge.outputs.conflict == 'false'
+        uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: x86_64-unknown-linux-gnu
+
+      - name: Check packaged binaries compile
+        if: steps.merge.outputs.conflict == 'false'
+        working-directory: codex-rs
+        timeout-minutes: 90
+        shell: bash
+        run: |
+          cargo check --locked \
+            -p codex-cli \
+            -p codex-code-mode-host \
+            -p codex-exec-server-cli \
+            --bins
+
+      - name: Stop after dry run
+        if: steps.merge.outputs.conflict == 'false' && inputs.dry_run
+        shell: bash
+        env:
+          TARGET: ${{ steps.resolve.outputs.target }}
+        run: |
+          {
+            echo "### Upstream sync dry run: v${TARGET}"
+            echo ""
+            echo "Merged \`rust-v${TARGET}\` and aligned the workspace version locally."
+            echo ""
+            echo "Changed files:"
+            echo '```'
+            git diff --stat HEAD
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit version alignment
+        id: commit
+        if: steps.merge.outputs.conflict == 'false' && !inputs.dry_run
+        shell: bash
+        env:
+          TARGET: ${{ steps.resolve.outputs.target }}
+        run: |
+          set -euo pipefail
+          git add codex-rs/Cargo.toml codex-rs/Cargo.lock
+          if git diff --cached --quiet; then
+            echo "No version-file changes to commit."
+          else
+            git commit -m "chore: align workspace version to v${TARGET}"
+          fi
+          if git diff --quiet main...HEAD; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push sync branch
+        if: steps.commit.outputs.has_changes == 'true'
+        shell: bash
+        env:
+          BRANCH: ${{ steps.merge.outputs.branch }}
+        run: git push --set-upstream origin "$BRANCH"
+
+      - name: Open sync PR
+        id: pr
+        if: steps.commit.outputs.has_changes == 'true'
+        shell: bash
+        env:
+          TARGET: ${{ steps.resolve.outputs.target }}
+          CURRENT: ${{ steps.resolve.outputs.current }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+        run: |
+          set -euo pipefail
+          body="$(cat <<EOF
+          Syncs upstream stable release \`rust-v${TARGET}\`.
+
+          - Current workspace version: \`${CURRENT}\`
+          - Target workspace version: \`${TARGET}\`
+          - Upstream tag: \`rust-v${TARGET}\`
+
+          Generated by \`.github/workflows/sync-upstream.yml\`.
+          EOF
+          )"
+          pr_url="$(gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base main \
+            --head "$BRANCH" \
+            --title "chore: sync upstream v${TARGET}" \
+            --body "$body")"
+          echo "url=$pr_url" >> "$GITHUB_OUTPUT"
+          echo "Opened $pr_url"
+
+      - name: Run blocking CI on sync branch
+        id: ci
+        if: steps.pr.outputs.url != ''
+        shell: bash
+        env:
+          BRANCH: ${{ steps.merge.outputs.branch }}
+        run: |
+          set -euo pipefail
+          gh workflow run blocking-ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+
+          run_id=""
+          for _ in $(seq 1 30); do
+            run_id="$(gh run list \
+              --repo "$GITHUB_REPOSITORY" \
+              --workflow blocking-ci.yml \
+              --branch "$BRANCH" \
+              --event workflow_dispatch \
+              --limit 1 \
+              --json databaseId \
+              --jq '.[0].databaseId // empty')"
+            [[ -n "$run_id" ]] && break
+            sleep 2
+          done
+          if [[ -z "$run_id" ]]; then
+            echo "::error::Could not find the blocking-ci run for $BRANCH"
+            exit 1
+          fi
+
+          run_url="$(gh run view "$run_id" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+          echo "url=$run_url" >> "$GITHUB_OUTPUT"
+          echo "Watching $run_url"
+          if ! gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 30; then
+            echo "::error::blocking-ci failed: $run_url"
+            gh run view "$run_id" --repo "$GITHUB_REPOSITORY" --log-failed | tail -200 || true
+            exit 1
+          fi
+
+      - name: Merge sync PR
+        id: merge_pr
+        if: steps.ci.outputs.url != ''
+        shell: bash
+        env:
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: |
+          set -euo pipefail
+          gh pr merge "$PR_URL" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+          echo "Merged $PR_URL"
+
+      - name: Start package workflow
+        id: package
+        if: steps.merge_pr.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run package.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+          run_url=""
+          for _ in $(seq 1 30); do
+            run_url="$(gh run list \
+              --repo "$GITHUB_REPOSITORY" \
+              --workflow package.yml \
+              --branch main \
+              --event workflow_dispatch \
+              --limit 1 \
+              --json url \
+              --jq '.[0].url // empty')"
+            [[ -n "$run_url" ]] && break
+            sleep 2
+          done
+          echo "url=$run_url" >> "$GITHUB_OUTPUT"
+          if [[ -n "$run_url" ]]; then
+            echo "Started package workflow: $run_url"
+          else
+            echo "::warning::package workflow was triggered but its run URL was not found yet"
+          fi
+
+      - name: Summarize
+        if: always()
+        shell: bash
+        env:
+          CURRENT: ${{ steps.resolve.outputs.current }}
+          TARGET: ${{ steps.resolve.outputs.target }}
+          CHANGED: ${{ steps.resolve.outputs.changed }}
+          SKIP: ${{ steps.existing.outputs.skip }}
+          HAS_CHANGES: ${{ steps.commit.outputs.has_changes }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+          CI_URL: ${{ steps.ci.outputs.url }}
+          PACKAGE_URL: ${{ steps.package.outputs.url }}
+        run: |
+          {
+            echo "### Upstream sync"
+            echo ""
+            echo "- Current version: \`${CURRENT:-unknown}\`"
+            echo "- Target version: \`${TARGET:-unknown}\`"
+            if [[ "${CHANGED}" != "true" ]]; then
+              echo "- Result: already up to date"
+            elif [[ "${SKIP}" == "true" ]]; then
+              echo "- Result: open sync PR already exists"
+            elif [[ "${HAS_CHANGES}" == "false" ]]; then
+              echo "- Result: upstream tag is already contained; no PR needed"
+            else
+              [[ -n "${PR_URL}" ]] && echo "- PR: ${PR_URL}"
+              [[ -n "${CI_URL}" ]] && echo "- CI: ${CI_URL}"
+              [[ -n "${PACKAGE_URL}" ]] && echo "- Package: ${PACKAGE_URL}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
