@@ -70,7 +70,7 @@ def test_cli_version_matches_release_sources(package: SmokePackage) -> None:
     )
     manifest = tomllib.loads((root / "codex-rs/Cargo.toml").read_text())
     version = manifest["workspace"]["package"]["version"]
-    assert package.run("--version").stdout == f"konex {version}\n"
+    assert package.cli_version_banner == f"konex {version}\n"
 
 
 @pytest.mark.parametrize("variant", ["cli_root", "app_server_root"])
@@ -123,7 +123,7 @@ def test_packaged_executor_initializes_and_enforces_sandbox(
         .strip()
         .split()[-1]
     )
-    assert version == package.run("--version").stdout.strip().split()[-1]
+    assert version == package.cli_version_banner.strip().split()[-1]
     with (
         ThreadPoolExecutor(max_workers=1) as reader,
         subprocess.Popen(
