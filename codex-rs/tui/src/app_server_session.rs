@@ -5,7 +5,9 @@
 
 mod account;
 pub(crate) use account::SessionAccount;
-mod cloud_project;
+#[cfg(test)]
+#[path = "app_server_session/cloud_project_tests.rs"]
+mod cloud_project_tests;
 mod daybreak_api_key_compat;
 mod events;
 mod external_agent_config;
@@ -643,9 +645,11 @@ impl CloudThreadStart<'_> {
         use codex_app_server_client::EnvironmentSelection;
         match self {
             Self::Saved(id) => Some(EnvironmentSelection::Saved(id)),
-            Self::Project(Some(cwd)) => cloud_project::from_local_cwd(cwd)
-                .await
-                .map(EnvironmentSelection::Project),
+            Self::Project(Some(cwd)) => {
+                codex_app_server_client::cloud_backend::project_from_local_cwd(cwd)
+                    .await
+                    .map(EnvironmentSelection::Project)
+            }
             Self::Project(None) => None,
         }
     }
@@ -3555,7 +3559,7 @@ async fn thread_session_state_from_thread_response(
         thread_settings_confirmed: true,
         daybreak_enabled: false,
         windows_sandbox_host: crate::windows_sandbox::host_from_environments(environments),
-        primary_environment_cwd: crate::session_state::primary_environment_cwd(
+        default_environment_cwd: crate::session_state::default_environment_cwd(
             environments.unwrap_or_default(),
         ),
         thread_id,
