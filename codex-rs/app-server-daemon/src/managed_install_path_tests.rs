@@ -1,15 +1,51 @@
 use pretty_assertions::assert_eq;
 
 #[test]
+fn resolves_fork_and_upstream_entrypoints_in_packaged_and_legacy_layouts() {
+    let home = tempfile::TempDir::new().expect("home");
+    let current = home.path().join("packages/app-server-daemon/current");
+    let bin = current.join("bin");
+    std::fs::create_dir_all(&bin).expect("bin directory");
+    let (fork_name, upstream_name) = if cfg!(windows) {
+        ("konex.exe", "codex.exe")
+    } else {
+        ("konex", "codex")
+    };
+
+    std::fs::write(bin.join(upstream_name), b"upstream").expect("upstream executable");
+    assert_eq!(
+        super::managed_codex_bin(home.path()),
+        bin.join(upstream_name)
+    );
+
+    std::fs::write(bin.join(fork_name), b"fork").expect("fork executable");
+    assert_eq!(super::managed_codex_bin(home.path()), bin.join(fork_name));
+
+    std::fs::remove_file(bin.join(fork_name)).expect("remove fork executable");
+    std::fs::remove_file(bin.join(upstream_name)).expect("remove upstream executable");
+    std::fs::write(current.join(upstream_name), b"legacy upstream").expect("legacy executable");
+    assert_eq!(
+        super::managed_codex_bin(home.path()),
+        current.join(upstream_name)
+    );
+
+    std::fs::write(current.join(fork_name), b"legacy fork").expect("legacy fork executable");
+    assert_eq!(
+        super::managed_codex_bin(home.path()),
+        current.join(fork_name)
+    );
+}
+
+#[test]
 fn discovers_package_and_legacy_installs() {
     let home = tempfile::TempDir::new().expect("home");
     let current = home.path().join("packages/standalone/current");
-    let legacy = current.join(super::managed_codex_file_name());
+    let legacy = current.join(super::default_managed_codex_file_name());
     assert_eq!(
         super::managed_codex_bin(home.path()),
         home.path()
             .join("packages/app-server-daemon/current/bin")
-            .join(super::managed_codex_file_name())
+            .join(super::default_managed_codex_file_name())
     );
     std::fs::create_dir_all(&current).expect("current directory");
     std::fs::write(&legacy, b"legacy").expect("legacy executable");
@@ -25,7 +61,9 @@ fn discovers_package_and_legacy_installs() {
     );
     std::fs::write(state.join("app-server.stderr.log"), b"").unwrap();
     assert_eq!(super::managed_codex_bin(home.path()), legacy);
-    let packaged = current.join("bin").join(super::managed_codex_file_name());
+    let packaged = current
+        .join("bin")
+        .join(super::default_managed_codex_file_name());
     std::fs::create_dir(current.join("bin")).expect("bin directory");
     std::fs::write(&packaged, b"packaged").expect("packaged executable");
     assert_eq!(super::managed_codex_bin(home.path()), packaged);
