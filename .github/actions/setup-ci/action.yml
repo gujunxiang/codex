@@ -119,30 +119,16 @@ runs:
         "$destination/dotslash" --version
         echo "$destination" >> "$GITHUB_PATH"
 
-    # Windows runner images no longer guarantee `unzip`, which install-action
-    # needs for just's .zip asset. Extract it with PowerShell instead.
-    - name: Install just (Windows)
-      if: runner.os == 'Windows'
-      shell: pwsh
-      run: |
-        $ErrorActionPreference = "Stop"
-        $ProgressPreference = "SilentlyContinue"
-        $version = "1.51.0"
-        $asset = "just-$version-x86_64-pc-windows-msvc.zip"
-        $expected = "09d1138b6845e73f04bff5e26be3f57663bddca25e36fe6241d28a5aa310b64e"
-        $archive = Join-Path $env:RUNNER_TEMP $asset
-        $destination = Join-Path $env:RUNNER_TEMP "just"
-        Invoke-WebRequest -Uri "https://github.com/casey/just/releases/download/$version/$asset" -OutFile $archive
-        $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($actual -ne $expected) { throw "just checksum mismatch: $actual" }
-        Expand-Archive -Path $archive -DestinationPath $destination -Force
-        Add-Content -Path $env:GITHUB_PATH -Value $destination
-
-    - name: Install just (Unix)
+    - name: Install just
       if: runner.os != 'Windows'
       uses: taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29 # v2.87.21
       with:
         tool: just@1.51.0
+
+    - name: Install just (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: ./.github/scripts/install-just-windows.ps1
 
     # Some integration tests spawn DotSlash from a stable system path rather
     # than inheriting the action-local PATH entry.
