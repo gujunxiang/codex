@@ -41,17 +41,30 @@ pub(crate) fn package_root(codex_home: &Path) -> PathBuf {
 }
 
 /// Resolve both packaged and legacy binaries without requiring a valid install.
+/// Fork packages use the `konex` entrypoint recorded in their manifest, while
+/// upstream and WinGet packages still use `codex`.
 pub(crate) fn managed_codex_bin(codex_home: &Path) -> PathBuf {
     let root = package_root(codex_home);
     let current = root.join("current");
-    let packaged = current.join("bin").join(managed_codex_file_name());
-    let legacy = current.join(managed_codex_file_name());
-    if packaged.is_file()
-        || !legacy.is_file() && (cfg!(windows) || root.ends_with("app-server-daemon"))
-    {
+    let names = managed_codex_file_names();
+    for name in names {
+        let packaged = current.join("bin").join(name);
+        if packaged.is_file() {
+            return packaged;
+        }
+    }
+    for name in names {
+        let legacy = current.join(name);
+        if legacy.is_file() {
+            return legacy;
+        }
+    }
+    let default = default_managed_codex_file_name();
+    let packaged = current.join("bin").join(default);
+    if cfg!(windows) || root.ends_with("app-server-daemon") {
         packaged
     } else {
-        legacy
+        current.join(default)
     }
 }
 
@@ -269,7 +282,17 @@ pub(crate) fn path_digest(path: &Path) -> [u8; 32] {
     *hasher.finalize().as_bytes()
 }
 
-fn managed_codex_file_name() -> &'static str {
+fn managed_codex_file_names() -> &'static [&'static str] {
+    if cfg!(windows) {
+        &["konex.exe", "codex.exe"]
+    } else {
+        &["konex", "codex"]
+    }
+}
+
+fn default_managed_codex_file_name() -> &'static str {
+    // Preserve the upstream fallback when no installation exists. Installed
+    // fork packages are detected by the `konex` candidate above.
     if cfg!(windows) { "codex.exe" } else { "codex" }
 }
 
