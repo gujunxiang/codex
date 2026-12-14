@@ -198,3 +198,242 @@ jobs:
           name: konex-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: >-
+      needs.build.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event.inputs.target == '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Download package artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: dist
+          pattern: konex-*
+          merge-multiple: true
+
+      - name: Prepare release metadata
+        id: metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python3 scripts/sync_upstream_version.py --print-current)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a stable workspace version, got: $version"
+            exit 1
+          fi
+
+          notes="${RUNNER_TEMP}/release-notes.md"
+          cat > "$notes" <<EOF
+          Konex packages built for upstream Codex ${version}.
+
+          - Source commit: [\`${GITHUB_SHA}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})
+          - Upstream release: [\`rust-v${version}\`](https://github.com/openai/codex/releases/tag/rust-v${version})
+          - Targets: \`aarch64-apple-darwin\`, \`aarch64-unknown-linux-gnu\`, \`x86_64-pc-windows-msvc\`, \`x86_64-unknown-linux-gnu\`
+          EOF
+
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+          echo "notes=${notes}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate package artifacts
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import tarfile
+
+          dist = pathlib.Path("dist")
+          version = os.environ["VERSION"]
+          targets = (
+              "aarch64-apple-darwin",
+              "aarch64-unknown-linux-gnu",
+              "x86_64-pc-windows-msvc",
+              "x86_64-unknown-linux-gnu",
+          )
+
+          for target in targets:
+              binary_name = (
+                  f"konex-{target}.exe"
+                  if target.endswith("windows-msvc")
+                  else f"konex-{target}"
+              )
+              binary = dist / binary_name
+              archive = dist / f"konex-package-{target}.tar.gz"
+              if not binary.is_file():
+                  raise SystemExit(f"Missing package binary: {binary}")
+              if not archive.is_file():
+                  raise SystemExit(f"Missing package archive: {archive}")
+
+              with tarfile.open(archive) as tar:
+                  handle = tar.extractfile("codex-package.json")
+                  if handle is None:
+                      raise SystemExit(f"{archive}: missing codex-package.json")
+                  with handle:
+                      metadata = json.load(handle)
+
+              for key, expected in (
+                  ("version", version),
+                  ("target", target),
+                  ("variant", "codex"),
+              ):
+                  if metadata.get(key) != expected:
+                      raise SystemExit(
+                          f"{archive}: unexpected {key}: "
+                          f"{metadata.get(key)!r} (expected {expected!r})"
+                      )
+
+          for target in targets:
+              if target.endswith("windows-msvc"):
+                  extra_archive = dist / f"konex-package-{target}.zip"
+              else:
+                  extra_archive = dist / f"konex-package-{target}.tar.zst"
+              if not extra_archive.is_file():
+                  raise SystemExit(f"Missing package archive: {extra_archive}")
+          PY
+
+      - name: Create package checksum manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import pathlib
+
+          dist = pathlib.Path("dist")
+          archives = sorted(
+              path
+              for path in dist.iterdir()
+              if path.is_file() and path.name.startswith("konex-package-")
+          )
+          if not archives:
+              raise SystemExit("No Konex package archives found")
+
+          lines = []
+          for archive in archives:
+              digest = hashlib.sha256()
+              with archive.open("rb") as handle:
+                  for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              lines.append(f"{digest.hexdigest()}  {archive.name}\n")
+
+          manifest = dist / "konex-package_SHA256SUMS"
+          manifest.write_text("".join(lines), encoding="utf-8")
+          print(manifest.read_text(encoding="utf-8"), end="")
+          PY
+
+      - name: Publish GitHub release
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+          TAG: ${{ steps.metadata.outputs.tag }}
+          RELEASE_NOTES: ${{ steps.metadata.outputs.notes }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          repo_state="$(gh api graphql \
+            -f query='query($owner:String!,$repo:String!,$tag:String!,$ref:String!){repository(owner:$owner,name:$repo){ref(qualifiedName:$ref){target{oid ... on Tag {target{oid}}}} release(tagName:$tag){databaseId isDraft tagCommit{oid}}}}' \
+            -f owner="${GITHUB_REPOSITORY%/*}" \
+            -f repo="${GITHUB_REPOSITORY#*/}" \
+            -f tag="$TAG" \
+            -f ref="refs/tags/${TAG}")"
+          mapfile -t release_state < <(
+            python3 - "$repo_state" <<'PY'
+          import json
+          import sys
+
+          repository = json.loads(sys.argv[1])["data"]["repository"]
+          release = repository.get("release") or {}
+          ref = repository.get("ref") or {}
+          ref_target = ref.get("target") or {}
+          print("true" if repository.get("release") is not None else "false")
+          print(release.get("databaseId") or "")
+          print("true" if release.get("isDraft") else "false")
+          print((ref_target.get("target") or ref_target).get("oid") or "")
+          print((release.get("tagCommit") or {}).get("oid") or "")
+          PY
+          )
+          release_exists="${release_state[0]}"
+          release_id="${release_state[1]}"
+          release_is_draft="${release_state[2]}"
+          tag_commit_sha="${release_state[4]:-${release_state[3]:-}}"
+
+          if [[ -n "$tag_commit_sha" && "$tag_commit_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag ${TAG} already points to ${tag_commit_sha}, expected ${GITHUB_SHA}."
+            exit 1
+          fi
+
+          if [[ "$release_exists" == "true" && "$release_is_draft" == "true" ]]; then
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/${release_id}" >/dev/null
+            release_exists=false
+          fi
+
+          if [[ "$release_exists" == "false" ]]; then
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Konex v${VERSION}" \
+              --notes-file "$RELEASE_NOTES" \
+              --draft
+          fi
+
+          mapfile -d '' assets < <(find dist -maxdepth 1 -type f -print0 | sort -z)
+          gh release upload "$TAG" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+
+          make_latest="$({
+            git ls-remote --tags --refs origin 'refs/tags/v*'
+          } | python3 -c '
+          import re
+          import os
+          import sys
+
+          current = tuple(
+              int(part) for part in os.environ["VERSION"].split(".")
+          )
+          latest = None
+          for line in sys.stdin:
+              tag = line.strip().split("\t")[-1].removeprefix("refs/tags/v")
+              match = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)", tag)
+              if match is None:
+                  continue
+              candidate = tuple(int(part) for part in match.groups())
+              if latest is None or candidate > latest:
+                  latest = candidate
+          print(
+              "true" if latest is None or current >= latest else "false"
+          )
+          ')"
+
+          gh release edit "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Konex v${VERSION}" \
+            --notes-file "$RELEASE_NOTES" \
+            --draft=false \
+            --latest="$make_latest"
+
+          gh api graphql \
+            -f query='query($owner:String!,$repo:String!,$tag:String!){repository(owner:$owner,name:$repo){release(tagName:$tag){url tagName isDraft isPrerelease releaseAssets{totalCount}}}}' \
+            -f owner="${GITHUB_REPOSITORY%/*}" \
+            -f repo="${GITHUB_REPOSITORY#*/}" \
+            -f tag="$TAG"

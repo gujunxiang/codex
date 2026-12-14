@@ -36,6 +36,12 @@ The workflows in this directory are split so that pull requests get fast, review
 - Keep `rust-ci.yml` fast enough that it usually does not dominate PR latency.
 - Reserve `rust-ci-full.yml` for heavyweight Cargo-native coverage that Bazel does not replace yet.
 
+## Fork Package Releases
+
+- `package.yml` builds the four Konex package targets and uploads each target as an Actions artifact.
+- A full build on `main` also publishes tag `v<version>` and a GitHub Release containing the raw binaries, package archives, and `konex-package_SHA256SUMS`.
+- Single-target dispatches and builds from non-`main` refs keep their artifacts but do not publish a release.
+
 ### Public Bazel action cache
 
 Set `CODEX_BAZEL_GCS_BUCKET` and `CODEX_BAZEL_GCS_WORKLOAD_IDENTITY_PROVIDER`
