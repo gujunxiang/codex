@@ -2,7 +2,8 @@
 source: tui/src/chatwidget/tests/slash_commands.rs
 expression: "normalize_snapshot_paths(render_bottom_popup(&chat, 80))"
 ---
-› /permissions  choose what Codex is allowed to do
+› /permissions  choose what Konex is allowed to do
+  /persistent   enable persistent mode
 
 › /pe
 
