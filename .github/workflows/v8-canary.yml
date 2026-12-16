@@ -76,7 +76,8 @@ jobs:
 
   cargo-v8-tests:
     needs: metadata
-    if: ${{ needs.metadata.outputs.cargo_required == 'true' }}
+    # Forks lack the upstream runner group and paid macOS runners.
+    if: ${{ github.repository == 'openai/codex' && needs.metadata.outputs.cargo_required == 'true' }}
     permissions:
       contents: read
       id-token: write
