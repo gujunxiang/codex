@@ -295,7 +295,7 @@ checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
 
 [[package]]
 name = "app_test_support"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "codex-agent-graph-store"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
  "codex-state",
@@ -1987,7 +1987,7 @@ dependencies = [
 
 [[package]]
 name = "codex-agent-identity"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2007,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "codex-agent-message-board-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2030,7 +2030,7 @@ dependencies = [
 
 [[package]]
 name = "codex-agent-message-board-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-agent-message-board-client",
  "codex-config",
@@ -2049,7 +2049,7 @@ dependencies = [
 
 [[package]]
 name = "codex-agent-message-board-host"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "chrono",
  "codex-agent-message-board-client",
@@ -2066,7 +2066,7 @@ dependencies = [
 
 [[package]]
 name = "codex-agent-roles"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-config",
  "codex-file-system",
@@ -2079,7 +2079,7 @@ dependencies = [
 
 [[package]]
 name = "codex-analytics"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-app-server-protocol",
  "codex-features",
@@ -2108,7 +2108,7 @@ dependencies = [
 
 [[package]]
 name = "codex-ansi-escape"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "ansi-to-tui",
  "pretty_assertions",
@@ -2119,7 +2119,7 @@ dependencies = [
 
 [[package]]
 name = "codex-api"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "assert_matches",
@@ -2160,7 +2160,7 @@ dependencies = [
 
 [[package]]
 name = "codex-app-server"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "app_test_support",
@@ -2288,7 +2288,7 @@ dependencies = [
 
 [[package]]
 name = "codex-app-server-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-api",
  "codex-app-server",
@@ -2329,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "codex-app-server-daemon"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2362,7 +2362,7 @@ dependencies = [
 
 [[package]]
 name = "codex-app-server-protocol"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2400,11 +2400,11 @@ dependencies = [
 
 [[package]]
 name = "codex-app-server-protocol-noop-macros"
-version = "0.178.0"
+version = "0.179.0"
 
 [[package]]
 name = "codex-app-server-remote-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-app-server-protocol",
  "codex-uds",
@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "codex-app-server-test-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2447,7 +2447,7 @@ dependencies = [
 
 [[package]]
 name = "codex-app-server-transport"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2498,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "codex-apply-patch"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -2519,7 +2519,7 @@ dependencies = [
 
 [[package]]
 name = "codex-arg0"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-apply-patch",
@@ -2544,7 +2544,7 @@ dependencies = [
 
 [[package]]
 name = "codex-async-utils"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
  "rand 0.9.3",
@@ -2554,7 +2554,7 @@ dependencies = [
 
 [[package]]
 name = "codex-attachment-store"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
  "serde",
@@ -2564,7 +2564,7 @@ dependencies = [
 
 [[package]]
 name = "codex-aws-auth"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -2590,7 +2590,7 @@ dependencies = [
 
 [[package]]
 name = "codex-backend-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2617,7 +2617,7 @@ dependencies = [
 
 [[package]]
 name = "codex-backend-openapi-models"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2626,7 +2626,7 @@ dependencies = [
 
 [[package]]
 name = "codex-build-info"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-install-context",
  "pretty_assertions",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "codex-bwrap"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "cc",
  "libc",
@@ -2648,7 +2648,7 @@ dependencies = [
 
 [[package]]
 name = "codex-chatgpt"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2672,7 +2672,7 @@ dependencies = [
 
 [[package]]
 name = "codex-cli"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "app_test_support",
@@ -2776,7 +2776,7 @@ dependencies = [
 
 [[package]]
 name = "codex-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-http-client",
  "eventsource-stream",
@@ -2790,7 +2790,7 @@ dependencies = [
 
 [[package]]
 name = "codex-cloud-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2821,7 +2821,7 @@ dependencies = [
 
 [[package]]
 name = "codex-cloud-config"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2851,7 +2851,7 @@ dependencies = [
 
 [[package]]
 name = "codex-code-mode"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-code-mode-protocol",
  "codex-http-client",
@@ -2875,7 +2875,7 @@ dependencies = [
 
 [[package]]
 name = "codex-code-mode-host"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2906,7 +2906,7 @@ dependencies = [
 
 [[package]]
 name = "codex-code-mode-protocol"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
  "glob",
@@ -2925,7 +2925,7 @@ dependencies = [
 
 [[package]]
 name = "codex-code-mode-runtime"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "codex-code-mode-protocol",
@@ -2949,11 +2949,11 @@ dependencies = [
 
 [[package]]
 name = "codex-collaboration-mode-templates"
-version = "0.178.0"
+version = "0.179.0"
 
 [[package]]
 name = "codex-config"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3008,7 +3008,7 @@ dependencies = [
 
 [[package]]
 name = "codex-config-schema"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3017,7 +3017,7 @@ dependencies = [
 
 [[package]]
 name = "codex-connectors"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-config",
@@ -3039,7 +3039,7 @@ dependencies = [
 
 [[package]]
 name = "codex-connectors-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-connectors",
  "codex-core-plugins",
@@ -3053,7 +3053,7 @@ dependencies = [
 
 [[package]]
 name = "codex-context-fragments"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
  "codex-protocol-test-support",
@@ -3064,7 +3064,7 @@ dependencies = [
 
 [[package]]
 name = "codex-core"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3131,6 +3131,7 @@ dependencies = [
  "codex-rollout-trace",
  "codex-runtime-agent-instance",
  "codex-sandboxing",
+ "codex-secrets",
  "codex-shell-command",
  "codex-skills",
  "codex-skills-extension",
@@ -3230,7 +3231,7 @@ dependencies = [
 
 [[package]]
 name = "codex-core-api"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-analytics",
  "codex-app-server-protocol",
@@ -3254,9 +3255,10 @@ dependencies = [
 
 [[package]]
 name = "codex-core-plugin-common"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-utils-absolute-path",
+ "codex-utils-path",
  "semver",
  "serde",
  "serde_json",
@@ -3265,7 +3267,7 @@ dependencies = [
 
 [[package]]
 name = "codex-core-plugins"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3327,7 +3329,7 @@ dependencies = [
 
 [[package]]
 name = "codex-diagnostics"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "libc",
  "pretty_assertions",
@@ -3335,7 +3337,7 @@ dependencies = [
 
 [[package]]
 name = "codex-direct-tool-timing"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-utils-critical-path",
  "pretty_assertions",
@@ -3346,7 +3348,7 @@ dependencies = [
 
 [[package]]
 name = "codex-environment-id"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-protocol",
@@ -3360,7 +3362,7 @@ dependencies = [
 
 [[package]]
 name = "codex-exec"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -3416,7 +3418,7 @@ dependencies = [
 
 [[package]]
 name = "codex-exec-server"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3446,6 +3448,7 @@ dependencies = [
  "codex-utils-absolute-path",
  "codex-utils-cargo-bin",
  "codex-utils-home-dir",
+ "codex-utils-path",
  "codex-utils-path-uri",
  "codex-utils-process",
  "codex-utils-pty",
@@ -3492,7 +3495,7 @@ dependencies = [
 
 [[package]]
 name = "codex-exec-server-cli"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "assert_matches",
@@ -3536,7 +3539,7 @@ dependencies = [
 
 [[package]]
 name = "codex-exec-server-protocol"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "codex-file-system",
@@ -3554,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "codex-exec-server-test-support"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-exec-server",
@@ -3569,7 +3572,7 @@ dependencies = [
 
 [[package]]
 name = "codex-execpolicy"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3588,7 +3591,7 @@ dependencies = [
 
 [[package]]
 name = "codex-execpolicy-rules"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "caseless",
  "codex-utils-absolute-path",
@@ -3601,7 +3604,7 @@ dependencies = [
 
 [[package]]
 name = "codex-experimental-api-macros"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3610,7 +3613,7 @@ dependencies = [
 
 [[package]]
 name = "codex-extension-api"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-api",
  "codex-config",
@@ -3633,7 +3636,7 @@ dependencies = [
 
 [[package]]
 name = "codex-extension-items"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-utils-absolute-path",
  "codex-utils-path-uri",
@@ -3647,7 +3650,7 @@ dependencies = [
 
 [[package]]
 name = "codex-external-agent-migration"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "chrono",
  "codex-analytics",
@@ -3678,7 +3681,7 @@ dependencies = [
 
 [[package]]
 name = "codex-features"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-network-policy-types",
  "codex-protocol",
@@ -3692,7 +3695,7 @@ dependencies = [
 
 [[package]]
 name = "codex-feedback"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3720,7 +3723,7 @@ dependencies = [
 
 [[package]]
 name = "codex-file-search"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3737,7 +3740,7 @@ dependencies = [
 
 [[package]]
 name = "codex-file-system"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "bytes",
  "codex-protocol",
@@ -3751,7 +3754,7 @@ dependencies = [
 
 [[package]]
 name = "codex-file-watcher"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "notify",
  "pretty_assertions",
@@ -3762,7 +3765,7 @@ dependencies = [
 
 [[package]]
 name = "codex-git-attribution"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-backend-client",
  "codex-extension-api",
@@ -3779,7 +3782,7 @@ dependencies = [
 
 [[package]]
 name = "codex-git-utils"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3807,7 +3810,7 @@ dependencies = [
 
 [[package]]
 name = "codex-goal-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3832,7 +3835,7 @@ dependencies = [
 
 [[package]]
 name = "codex-guardian-context"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-context-fragments",
  "codex-history",
@@ -3848,7 +3851,7 @@ dependencies = [
 
 [[package]]
 name = "codex-guardian-reviewer"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-analytics",
@@ -3886,7 +3889,7 @@ dependencies = [
 
 [[package]]
 name = "codex-guardian-v2"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3932,7 +3935,7 @@ dependencies = [
 
 [[package]]
 name = "codex-guardian-v3"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3974,7 +3977,7 @@ dependencies = [
 
 [[package]]
 name = "codex-history"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-protocol",
@@ -3990,7 +3993,7 @@ dependencies = [
 
 [[package]]
 name = "codex-history-notes-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-analytics",
  "codex-client",
@@ -4018,7 +4021,7 @@ dependencies = [
 
 [[package]]
 name = "codex-home"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-extension-api",
  "codex-utils-absolute-path",
@@ -4030,7 +4033,7 @@ dependencies = [
 
 [[package]]
 name = "codex-hooks"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4060,7 +4063,7 @@ dependencies = [
 
 [[package]]
 name = "codex-http-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "bytes",
  "codex-utils-cargo-bin",
@@ -4101,7 +4104,7 @@ dependencies = [
 
 [[package]]
 name = "codex-http-headers-helper"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-utils-process",
@@ -4114,7 +4117,7 @@ dependencies = [
 
 [[package]]
 name = "codex-image-generation-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "codex-api",
@@ -4145,7 +4148,7 @@ dependencies = [
 
 [[package]]
 name = "codex-install-context"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
@@ -4158,7 +4161,7 @@ dependencies = [
 
 [[package]]
 name = "codex-keyring-store"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "keyring",
  "pretty_assertions",
@@ -4169,7 +4172,7 @@ dependencies = [
 
 [[package]]
 name = "codex-linux-sandbox"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "async-lock",
  "clap",
@@ -4187,7 +4190,6 @@ dependencies = [
  "hickory-proto 0.26.3",
  "ignore",
  "indexmap 2.14.0",
- "landlock",
  "libc",
  "pretty_assertions",
  "rand 0.9.3",
@@ -4206,7 +4208,7 @@ dependencies = [
 
 [[package]]
 name = "codex-lmstudio"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-core",
  "codex-http-client",
@@ -4221,7 +4223,7 @@ dependencies = [
 
 [[package]]
 name = "codex-login"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4270,7 +4272,7 @@ dependencies = [
 
 [[package]]
 name = "codex-mcp"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4300,6 +4302,7 @@ dependencies = [
  "codex-utils-path-uri",
  "codex-utils-plugins",
  "codex-utils-process",
+ "codex-utils-redacted-string",
  "futures",
  "http 1.4.0",
  "insta",
@@ -4326,7 +4329,7 @@ dependencies = [
 
 [[package]]
 name = "codex-mcp-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4359,7 +4362,7 @@ dependencies = [
 
 [[package]]
 name = "codex-memories-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-core",
  "codex-extension-api",
@@ -4381,7 +4384,7 @@ dependencies = [
 
 [[package]]
 name = "codex-memories-read"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
  "codex-shell-command",
@@ -4391,7 +4394,7 @@ dependencies = [
 
 [[package]]
 name = "codex-memories-write"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4431,7 +4434,7 @@ dependencies = [
 
 [[package]]
 name = "codex-mermaid"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "insta",
  "pretty_assertions",
@@ -4440,7 +4443,7 @@ dependencies = [
 
 [[package]]
 name = "codex-message-board"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "caseless",
@@ -4466,7 +4469,7 @@ dependencies = [
 
 [[package]]
 name = "codex-message-board-mcp"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4499,7 +4502,7 @@ dependencies = [
 
 [[package]]
 name = "codex-message-history"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-config",
  "memchr",
@@ -4513,7 +4516,7 @@ dependencies = [
 
 [[package]]
 name = "codex-model-provider"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4553,7 +4556,7 @@ dependencies = [
 
 [[package]]
 name = "codex-model-provider-info"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-client",
  "codex-http-client",
@@ -4571,7 +4574,7 @@ dependencies = [
 
 [[package]]
 name = "codex-models-manager"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "chrono",
  "codex-http-client",
@@ -4592,7 +4595,7 @@ dependencies = [
 
 [[package]]
 name = "codex-multi-env-copy-file"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-config",
@@ -4618,7 +4621,7 @@ dependencies = [
 
 [[package]]
 name = "codex-mxc-sandbox"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-network-proxy",
@@ -4638,7 +4641,7 @@ dependencies = [
 
 [[package]]
 name = "codex-network-policy-types"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "schemars 0.8.22",
  "serde",
@@ -4646,7 +4649,7 @@ dependencies = [
 
 [[package]]
 name = "codex-network-proxy"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "aws-credential-types",
@@ -4700,7 +4703,7 @@ dependencies = [
 
 [[package]]
 name = "codex-ollama"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "assert_matches",
  "async-stream",
@@ -4721,7 +4724,7 @@ dependencies = [
 
 [[package]]
 name = "codex-otel"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "arc-swap",
  "bytes",
@@ -4758,6 +4761,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tokio-rustls",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
@@ -4765,7 +4769,7 @@ dependencies = [
 
 [[package]]
 name = "codex-otel-trace-websocket"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4776,7 +4780,7 @@ dependencies = [
 
 [[package]]
 name = "codex-plugin"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-config",
  "codex-core-plugin-common",
@@ -4791,7 +4795,7 @@ dependencies = [
 
 [[package]]
 name = "codex-plugin-archive-verification"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "app_test_support",
@@ -4820,7 +4824,7 @@ dependencies = [
 
 [[package]]
 name = "codex-plugin-host"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-utils-cargo-bin",
  "codex-utils-process",
@@ -4837,7 +4841,7 @@ dependencies = [
 
 [[package]]
 name = "codex-plugin-materialization"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "chrono",
  "codex-api",
@@ -4875,7 +4879,7 @@ dependencies = [
 
 [[package]]
 name = "codex-process-hardening"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "libc",
  "pretty_assertions",
@@ -4883,7 +4887,7 @@ dependencies = [
 
 [[package]]
 name = "codex-prompts"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-collaboration-mode-templates",
@@ -4903,7 +4907,7 @@ dependencies = [
 
 [[package]]
 name = "codex-protocol"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "chardetng",
@@ -4928,7 +4932,6 @@ dependencies = [
  "icu_decimal",
  "icu_locale_core",
  "icu_provider",
- "landlock",
  "libc",
  "pretty_assertions",
  "quick-xml",
@@ -4951,14 +4954,14 @@ dependencies = [
 
 [[package]]
 name = "codex-protocol-test-support"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
 ]
 
 [[package]]
 name = "codex-queue-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-core",
@@ -4980,7 +4983,7 @@ dependencies = [
 
 [[package]]
 name = "codex-realtime-webrtc"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-build-info",
@@ -4999,7 +5002,7 @@ dependencies = [
 
 [[package]]
 name = "codex-response-debug-context"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "codex-api",
@@ -5011,7 +5014,7 @@ dependencies = [
 
 [[package]]
 name = "codex-responses-api-proxy"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5035,7 +5038,7 @@ dependencies = [
 
 [[package]]
 name = "codex-rmcp-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5088,7 +5091,7 @@ dependencies = [
 
 [[package]]
 name = "codex-rollout"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5122,7 +5125,7 @@ dependencies = [
 
 [[package]]
 name = "codex-rollout-trace"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-code-mode",
@@ -5141,7 +5144,7 @@ dependencies = [
 
 [[package]]
 name = "codex-runtime-agent-instance"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -5170,7 +5173,7 @@ dependencies = [
 
 [[package]]
 name = "codex-sandboxing"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-mxc-sandbox",
@@ -5189,8 +5192,10 @@ dependencies = [
  "dunce",
  "libc",
  "lru",
+ "once_cell",
  "pretty_assertions",
  "regex-lite",
+ "rustix 1.1.4",
  "serde_json",
  "tempfile",
  "tokio",
@@ -5200,7 +5205,7 @@ dependencies = [
 
 [[package]]
 name = "codex-secrets"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "age",
  "anyhow",
@@ -5221,7 +5226,7 @@ dependencies = [
 
 [[package]]
 name = "codex-shell-command"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5245,7 +5250,7 @@ dependencies = [
 
 [[package]]
 name = "codex-skills"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
  "codex-shell-command",
@@ -5262,7 +5267,7 @@ dependencies = [
 
 [[package]]
 name = "codex-skills-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "assert_matches",
  "blake3",
@@ -5301,7 +5306,7 @@ dependencies = [
 
 [[package]]
 name = "codex-state"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5332,7 +5337,7 @@ dependencies = [
 
 [[package]]
 name = "codex-statsig"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5356,7 +5361,7 @@ dependencies = [
 
 [[package]]
 name = "codex-tcp-tunnel"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5382,7 +5387,7 @@ dependencies = [
 
 [[package]]
 name = "codex-terminal-detection"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
  "supports-color 3.0.2",
@@ -5391,7 +5396,7 @@ dependencies = [
 
 [[package]]
 name = "codex-test-binary-support"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-arg0",
  "tempfile",
@@ -5399,7 +5404,7 @@ dependencies = [
 
 [[package]]
 name = "codex-thread-context-ids"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
  "codex-thread-context-ids-test-support",
@@ -5409,14 +5414,14 @@ dependencies = [
 
 [[package]]
 name = "codex-thread-context-ids-test-support"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-thread-context-ids",
 ]
 
 [[package]]
 name = "codex-thread-manager-sample"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -5427,7 +5432,7 @@ dependencies = [
 
 [[package]]
 name = "codex-thread-store"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "caseless",
  "chrono",
@@ -5460,14 +5465,14 @@ dependencies = [
 
 [[package]]
 name = "codex-tool-call-id"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "codex-tools"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "bitflags 2.13.1",
  "codex-attachment-store",
@@ -5493,7 +5498,7 @@ dependencies = [
 
 [[package]]
 name = "codex-tui"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "app_test_support",
@@ -5520,6 +5525,7 @@ dependencies = [
  "codex-context-fragments",
  "codex-core-plugins",
  "codex-exec-server",
+ "codex-extension-items",
  "codex-features",
  "codex-feedback",
  "codex-file-search",
@@ -5546,6 +5552,7 @@ dependencies = [
  "codex-state",
  "codex-statsig",
  "codex-terminal-detection",
+ "codex-thread-store",
  "codex-uds",
  "codex-user-input",
  "codex-utils-absolute-path",
@@ -5569,6 +5576,7 @@ dependencies = [
  "color-eyre",
  "core-foundation 0.10.1",
  "core_test_support",
+ "cpal",
  "crossterm",
  "derive_more 2.1.1",
  "diffy",
@@ -5639,7 +5647,7 @@ dependencies = [
 
 [[package]]
 name = "codex-turn-milestones"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
  "pretty_assertions",
@@ -5647,7 +5655,7 @@ dependencies = [
 
 [[package]]
 name = "codex-uds"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "async-io",
  "libc",
@@ -5661,12 +5669,15 @@ dependencies = [
 
 [[package]]
 name = "codex-user-input"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
+ "codex-file-system",
  "codex-protocol",
  "codex-utils-image",
+ "codex-utils-path-uri",
  "derive_more 2.1.1",
+ "futures",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -5675,7 +5686,7 @@ dependencies = [
 
 [[package]]
 name = "codex-user-verification"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
@@ -5696,7 +5707,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-absolute-path"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "dirs",
  "dunce",
@@ -5710,14 +5721,14 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-approval-presets"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
 ]
 
 [[package]]
 name = "codex-utils-audio"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "codex-protocol",
@@ -5732,7 +5743,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-cache"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "lru",
  "sha1 0.10.6",
@@ -5741,7 +5752,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-cached-str"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "schemars 0.8.22",
  "serde",
@@ -5752,7 +5763,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-cargo-bin"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "assert_cmd",
  "runfiles",
@@ -5761,7 +5772,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-cli"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "clap",
  "codex-protocol",
@@ -5773,25 +5784,25 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-critical-path"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
 ]
 
 [[package]]
 name = "codex-utils-elapsed"
-version = "0.178.0"
+version = "0.179.0"
 
 [[package]]
 name = "codex-utils-fuzzy-match"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "nucleo",
 ]
 
 [[package]]
 name = "codex-utils-git-discovery"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-git-utils",
  "codex-utils-absolute-path",
@@ -5804,14 +5815,14 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-head-tail-buffer"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
 ]
 
 [[package]]
 name = "codex-utils-home-dir"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-utils-absolute-path",
  "dirs",
@@ -5821,7 +5832,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-image"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -5837,7 +5848,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-json-to-toml"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
  "serde_json",
@@ -5846,7 +5857,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-model-facing-id"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "blake3",
  "pretty_assertions",
@@ -5859,7 +5870,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-oss"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-http-client",
  "codex-lmstudio",
@@ -5871,7 +5882,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-output-truncation"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
  "codex-utils-string",
@@ -5881,10 +5892,11 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-path"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-utils-absolute-path",
  "dunce",
+ "libc",
  "pretty_assertions",
  "tempfile",
  "windows-sys 0.61.2",
@@ -5892,7 +5904,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-path-uri"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "codex-utils-absolute-path",
@@ -5908,7 +5920,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-plugins"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-exec-server-protocol",
  "codex-utils-absolute-path",
@@ -5918,7 +5930,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-process"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
  "tokio",
@@ -5926,7 +5938,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-pty"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-utils-cargo-bin",
@@ -5946,7 +5958,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-redacted-string"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "schemars 0.8.22",
  "serde",
@@ -5954,14 +5966,14 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-rustls-provider"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "rustls",
 ]
 
 [[package]]
 name = "codex-utils-sandbox-summary"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-protocol",
  "codex-utils-absolute-path",
@@ -5971,7 +5983,7 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-sleep-inhibitor"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "core-foundation 0.9.4",
  "libc",
@@ -5981,14 +5993,14 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-stream-parser"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
 ]
 
 [[package]]
 name = "codex-utils-string"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
  "regex-lite",
@@ -5998,14 +6010,14 @@ dependencies = [
 
 [[package]]
 name = "codex-utils-template"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
 ]
 
 [[package]]
 name = "codex-v8-poc"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "pretty_assertions",
  "v8",
@@ -6013,7 +6025,7 @@ dependencies = [
 
 [[package]]
 name = "codex-voice-host"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-install-context",
@@ -6042,7 +6054,7 @@ dependencies = [
 
 [[package]]
 name = "codex-web-search-extension"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-api",
  "codex-core",
@@ -6066,7 +6078,7 @@ dependencies = [
 
 [[package]]
 name = "codex-websocket-auth"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6085,7 +6097,7 @@ dependencies = [
 
 [[package]]
 name = "codex-websocket-client"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "codex-http-client",
  "codex-utils-rustls-provider",
@@ -6102,7 +6114,7 @@ dependencies = [
 
 [[package]]
 name = "codex-windows-sandbox"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6132,7 +6144,7 @@ dependencies = [
 
 [[package]]
 name = "codex-windows-sandbox-service"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-cloud-config",
@@ -6150,14 +6162,14 @@ dependencies = [
 
 [[package]]
 name = "codex-windows-sandbox-test-support"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "dirs",
 ]
 
 [[package]]
 name = "codex-workload-identity"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "base64 0.22.1",
  "codex-http-client",
@@ -6179,12 +6191,13 @@ dependencies = [
 
 [[package]]
 name = "codex-worktree"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "codex-git-utils",
  "codex-protocol",
  "codex-utils-cargo-bin",
+ "codex-utils-process",
  "dunce",
  "pretty_assertions",
  "serde",
@@ -6454,7 +6467,7 @@ dependencies = [
 
 [[package]]
 name = "core_test_support"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -10697,17 +10710,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf36173d4167ed999940f804952e6b08197cae5ad5d572eb4db150ce8ad5d58f"
 
 [[package]]
-name = "landlock"
-version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49fefd6652c57d68aaa32544a4c0e642929725bdc1fd929367cdeb673ab81088"
-dependencies = [
- "enumflags2",
- "libc",
- "thiserror 2.0.18",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14013,8 +14015,8 @@ dependencies = [
 
 [[package]]
 name = "rmcp"
-version = "3.12.1"
-source = "git+https://github.com/modelcontextprotocol/rust-sdk?rev=f68d901718a0df0d05ac8d205bc883d93f09aa3e#f68d901718a0df0d05ac8d205bc883d93f09aa3e"
+version = "3.14.0"
+source = "git+https://github.com/modelcontextprotocol/rust-sdk?rev=3a03a8418e431cea9329c0956e4f680c99e6047b#3a03a8418e431cea9329c0956e4f680c99e6047b"
 dependencies = [
  "async-trait",
  "base64 0.23.0",
@@ -14037,6 +14039,7 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "sha2 0.11.0",
  "sse-stream",
  "thiserror 2.0.18",
@@ -14053,8 +14056,8 @@ dependencies = [
 
 [[package]]
 name = "rmcp-macros"
-version = "3.12.1"
-source = "git+https://github.com/modelcontextprotocol/rust-sdk?rev=f68d901718a0df0d05ac8d205bc883d93f09aa3e#f68d901718a0df0d05ac8d205bc883d93f09aa3e"
+version = "3.14.0"
+source = "git+https://github.com/modelcontextprotocol/rust-sdk?rev=3a03a8418e431cea9329c0956e4f680c99e6047b#3a03a8418e431cea9329c0956e4f680c99e6047b"
 dependencies = [
  "darling 0.24.0",
  "proc-macro2",
