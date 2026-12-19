@@ -98,6 +98,7 @@ fn emit_wfp_setup_metric_safely<F>(
 
 pub fn install_wfp_filters<F>(
     offline_username: &str,
+    blocked_tcp: Option<&[(u16, u16)]>,
     otel: Option<&StatsigMetricsSettings>,
     mut log: F,
 ) -> Result<()>
@@ -105,7 +106,7 @@ where
     F: FnMut(&str),
 {
     let metric = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        install_wfp_filters_for_account(offline_username)
+        install_wfp_filters_for_account(offline_username, blocked_tcp)
     })) {
         Ok(Ok(installed_filter_count)) => {
             log(&format!(

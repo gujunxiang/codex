@@ -52,6 +52,7 @@ pub(crate) struct CommandPopup {
     skills: Vec<SkillMetadata>,
     side_conversation_active: bool,
     state: ScrollState,
+    pub(super) model_command_description: Option<String>,
     persistent_command_description: Option<&'static str>,
     daybreak_command_description: Option<&'static str>,
 }
@@ -133,6 +134,7 @@ impl CommandPopup {
         Self {
             disconnected: flags.disconnected,
             command_filter: None,
+            model_command_description: None,
             commands,
             skills: Vec::new(),
             side_conversation_active: flags.side_conversation_active,
@@ -297,6 +299,10 @@ impl CommandPopup {
                     CommandItem::Builtin(SlashCommand::Feedback) if self.disconnected => {
                         "show the current thread ID"
                     }
+                    CommandItem::Builtin(SlashCommand::Model) => self
+                        .model_command_description
+                        .as_deref()
+                        .unwrap_or(item.description()),
                     CommandItem::Builtin(SlashCommand::Goal)
                         if self.persistent_command_description.is_some() =>
                     {
