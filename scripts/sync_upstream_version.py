@@ -353,9 +353,7 @@ def main() -> int:
         if not STABLE_VERSION.fullmatch(target):
             parser.error(f"invalid version: {target}")
         if version_key(target) < version_key(current):
-            parser.error(
-                f"refusing to lower workspace version {current} to {target}"
-            )
+            parser.error(f"refusing to lower workspace version {current} to {target}")
     else:
         upstream_version = latest_release_version()
         try:

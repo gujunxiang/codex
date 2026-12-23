@@ -39,9 +39,7 @@ class VersionSelectionTest(unittest.TestCase):
         )
         for current, upstream, expected in cases:
             with self.subTest(current=current, upstream=upstream):
-                self.assertEqual(
-                    sync.resolve_sync_target(current, upstream), expected
-                )
+                self.assertEqual(sync.resolve_sync_target(current, upstream), expected)
 
 
 class UpstreamStateTest(unittest.TestCase):
@@ -77,7 +75,7 @@ class UpstreamStateTest(unittest.TestCase):
             'synced_upstream_tag = "rust-v0.178.0"\n'
             'synced_upstream_commit = "1111111111111111111111111111111111111111"\n\n'
             "[profile.release]\n"
-            "lto = \"thin\"\n"
+            'lto = "thin"\n'
         )
 
         updated = sync.set_upstream_sync_state(
@@ -293,16 +291,12 @@ class UpdateCommandTest(unittest.TestCase):
         _, commit, _ = self.run_sync("--print-synced-upstream-commit")
 
         self.assertEqual(tag.strip(), "rust-v0.179.0")
-        self.assertEqual(
-            commit.strip(), "1111111111111111111111111111111111111111"
-        )
+        self.assertEqual(commit.strip(), "1111111111111111111111111111111111111111")
 
     def test_default_update_never_downgrades(self) -> None:
         self.write_versions("0.179.1")
 
-        with mock.patch.object(
-            sync, "latest_release_version", return_value="0.179.0"
-        ):
+        with mock.patch.object(sync, "latest_release_version", return_value="0.179.0"):
             code, stdout, stderr = self.run_sync()
 
         self.assertEqual(code, 0, stderr)
@@ -322,9 +316,7 @@ class UpdateCommandTest(unittest.TestCase):
     def test_default_update_advances_when_upstream_is_newer(self) -> None:
         self.write_versions("0.179.0")
 
-        with mock.patch.object(
-            sync, "latest_release_version", return_value="0.180.0"
-        ):
+        with mock.patch.object(sync, "latest_release_version", return_value="0.180.0"):
             code, stdout, stderr = self.run_sync()
 
         self.assertEqual(code, 0, stderr)
@@ -347,9 +339,7 @@ class UpdateCommandTest(unittest.TestCase):
     def test_default_check_accepts_workspace_ahead_of_upstream(self) -> None:
         self.write_versions("0.179.1")
 
-        with mock.patch.object(
-            sync, "latest_release_version", return_value="0.179.0"
-        ):
+        with mock.patch.object(sync, "latest_release_version", return_value="0.179.0"):
             code, stdout, stderr = self.run_sync("--check")
 
         self.assertEqual(code, 0, stderr)
@@ -361,9 +351,7 @@ class UpdateCommandTest(unittest.TestCase):
     def test_default_check_fails_when_workspace_is_behind_upstream(self) -> None:
         self.write_versions("0.179.0")
 
-        with mock.patch.object(
-            sync, "latest_release_version", return_value="0.180.0"
-        ):
+        with mock.patch.object(sync, "latest_release_version", return_value="0.180.0"):
             code, _, stderr = self.run_sync("--check")
 
         self.assertEqual(code, 1)
@@ -375,9 +363,7 @@ class UpdateCommandTest(unittest.TestCase):
     def test_default_update_records_metadata_without_changing_version(self) -> None:
         self.write_versions("0.179.1")
 
-        with mock.patch.object(
-            sync, "latest_release_version", return_value="0.179.1"
-        ):
+        with mock.patch.object(sync, "latest_release_version", return_value="0.179.1"):
             code, stdout, stderr = self.run_sync(
                 "--upstream-tag",
                 "rust-v0.179.1",

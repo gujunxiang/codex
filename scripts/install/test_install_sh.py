@@ -34,10 +34,7 @@ class InstallShTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(
             requests,
-            [
-                "https://api.github.com/repos/gujunxiang/codex/releases/tags/"
-                f"v{VERSION}"
-            ],
+            [f"https://api.github.com/repos/gujunxiang/codex/releases/tags/v{VERSION}"],
         )
         self.assertIn(
             f"Could not fetch GitHub release metadata for Konex {VERSION}",
@@ -93,9 +90,7 @@ class InstallShTest(unittest.TestCase):
             for name in ("host", "exec", "bwrap", "rg"):
                 write_executable(binaries / name, "#!/bin/sh\nexit 0\n")
 
-            archive_path = root / (
-                f"konex-package-{target}.tar.gz"
-            )
+            archive_path = root / (f"konex-package-{target}.tar.gz")
             package_dir = root / "package"
             build_args = [
                 sys.executable,
@@ -135,9 +130,7 @@ class InstallShTest(unittest.TestCase):
                 f"{archive_digest}  {archive_path.name}\n",
                 encoding="utf-8",
             )
-            checksum_digest = hashlib.sha256(
-                checksum_path.read_bytes()
-            ).hexdigest()
+            checksum_digest = hashlib.sha256(checksum_path.read_bytes()).hexdigest()
             metadata = json.dumps(
                 {
                     "assets": [
@@ -237,9 +230,7 @@ class InstallShTest(unittest.TestCase):
 
             self.assertEqual(result.returncode, 0, result.stderr)
             home = root / "home"
-            current = (
-                home / ".codex/packages/konex/standalone/current"
-            )
+            current = home / ".codex/packages/konex/standalone/current"
             visible = home / ".local/bin"
 
             self.assertEqual(
@@ -292,9 +283,7 @@ class InstallShTest(unittest.TestCase):
                         env=env,
                         text=True,
                     )
-                    self.assertEqual(
-                        lookup.rstrip("\n"), str(install_dir / "konex")
-                    )
+                    self.assertEqual(lookup.rstrip("\n"), str(install_dir / "konex"))
 
     def test_konex_home_takes_precedence_and_upstream_install_is_untouched(
         self,
@@ -303,9 +292,7 @@ class InstallShTest(unittest.TestCase):
             root = Path(temp_dir)
             archive, checksum, metadata = create_package_release(root)
             upstream_home = root / "upstream-home"
-            upstream_release = (
-                upstream_home / "packages/standalone/current/bin/codex"
-            )
+            upstream_release = upstream_home / "packages/standalone/current/bin/codex"
             upstream_release.parent.mkdir(parents=True)
             upstream_release.write_text("#!/bin/sh\necho upstream\n")
             before = upstream_release.read_bytes()
@@ -351,9 +338,7 @@ class InstallShTest(unittest.TestCase):
                 ["ps", "-p", str(os.getpid()), "-o", "lstart="],
                 text=True,
             ).strip()
-            record = json.dumps(
-                {"pid": os.getpid(), "processStartTime": process_start}
-            )
+            record = json.dumps({"pid": os.getpid(), "processStartTime": process_start})
             legacy_files = {}
             for name in ("app-server-updater.pid", "daemon-updater.pid"):
                 path = legacy_daemon / name
@@ -425,9 +410,7 @@ class InstallShTest(unittest.TestCase):
             )
             release_root = state_home / "packages/konex/app-server-daemon"
             self.assertFalse((release_root / "current").exists())
-            self.assertFalse(
-                (release_root / "releases").exists()
-            )
+            self.assertFalse((release_root / "releases").exists())
             self.assertFalse((state_home / "app-server-daemon").exists())
 
     def test_relative_konex_and_codex_paths_are_resolved_absolutely(self) -> None:
@@ -457,9 +440,7 @@ class InstallShTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             konex_home = root / "relative-konex"
             current = konex_home / "packages/konex/standalone/current"
-            self.assertEqual(
-                current.resolve().name, f"{VERSION}-aarch64-apple-darwin"
-            )
+            self.assertEqual(current.resolve().name, f"{VERSION}-aarch64-apple-darwin")
             self.assertEqual(
                 os.readlink(root / "relative-bin/konex"),
                 str(current / "bin/konex"),
@@ -582,9 +563,7 @@ class InstallShTest(unittest.TestCase):
             current = daemon_root / "current"
             original = current.resolve()
             self.assertEqual(original.name, f"{VERSION}-aarch64-apple-darwin")
-            self.assertFalse(
-                (root / "codex-home/packages/konex/standalone").exists()
-            )
+            self.assertFalse((root / "codex-home/packages/konex/standalone").exists())
 
             (root / "requests.log").unlink()
             rejected, rejected_requests = run_installer_in(
@@ -710,7 +689,9 @@ class InstallShTest(unittest.TestCase):
                 visible.resolve(), (current.resolve() / "bin/konex").resolve()
             )
             self.assertIn("export PATH=", profile.read_text(encoding="utf-8"))
-            self.assertIn(str(root / "install-bin"), profile.read_text(encoding="utf-8"))
+            self.assertIn(
+                str(root / "install-bin"), profile.read_text(encoding="utf-8")
+            )
 
     def test_u64_version_components_compare_without_precision_loss(self) -> None:
         maximum = "18446744073709551615.0.0"
@@ -751,9 +732,7 @@ class InstallShTest(unittest.TestCase):
                 ["https://api.github.com/repos/gujunxiang/codex/releases/latest"],
             )
             current = root / "codex-home/packages/konex/standalone/current"
-            self.assertEqual(
-                current.resolve().name, f"{maximum}-aarch64-apple-darwin"
-            )
+            self.assertEqual(current.resolve().name, f"{maximum}-aarch64-apple-darwin")
 
     def test_latest_skips_installed_versions_with_noncanonical_or_overflowing_components(
         self,
@@ -773,15 +752,11 @@ class InstallShTest(unittest.TestCase):
                     )
                     self.assertEqual(initial.returncode, 0, initial.stderr)
 
-                    current = (
-                        root
-                        / "codex-home/packages/konex/standalone/current"
-                    )
+                    current = root / "codex-home/packages/konex/standalone/current"
                     installed = current.resolve() / "bin/konex"
                     write_executable(
                         installed,
-                        "#!/bin/sh\n"
-                        f"printf 'konex-cli {installed_version}\\n'\n",
+                        f"#!/bin/sh\nprintf 'konex-cli {installed_version}\\n'\n",
                     )
                     (root / "requests.log").unlink()
 
@@ -860,8 +835,7 @@ class InstallShTest(unittest.TestCase):
             )
             self.assertFalse(
                 (
-                    root
-                    / "codex-home/packages/konex/standalone/auto-update-version"
+                    root / "codex-home/packages/konex/standalone/auto-update-version"
                 ).exists()
             )
 
@@ -931,9 +905,7 @@ class InstallShTest(unittest.TestCase):
                 restored_requests,
                 ["https://api.github.com/repos/gujunxiang/codex/releases/latest"],
             )
-            self.assertEqual(
-                marker.read_text(), f"{VERSION}-aarch64-apple-darwin"
-            )
+            self.assertEqual(marker.read_text(), f"{VERSION}-aarch64-apple-darwin")
             self.assertEqual(
                 (standalone / "current").resolve().name,
                 f"{VERSION}-aarch64-apple-darwin",
@@ -957,7 +929,10 @@ class InstallShTest(unittest.TestCase):
 
     def test_latest_aliases_publish_auto_update_marker(self) -> None:
         for requested in ("", "vlatest"):
-            with self.subTest(requested=requested), tempfile.TemporaryDirectory() as temp_dir:
+            with (
+                self.subTest(requested=requested),
+                tempfile.TemporaryDirectory() as temp_dir,
+            ):
                 root = Path(temp_dir)
                 archive, checksum, metadata = create_package_release(
                     root, release_version=VERSION
@@ -974,8 +949,7 @@ class InstallShTest(unittest.TestCase):
 
                 self.assertEqual(installed.returncode, 0, installed.stderr)
                 marker = (
-                    root
-                    / "codex-home/packages/konex/standalone/auto-update-version"
+                    root / "codex-home/packages/konex/standalone/auto-update-version"
                 )
                 self.assertEqual(
                     marker.read_text(encoding="utf-8"),
@@ -1080,9 +1054,7 @@ class InstallShTest(unittest.TestCase):
                     f"v{VERSION}/konex-package-aarch64-apple-darwin.tar.gz",
                 ],
             )
-            self.assertEqual(
-                current.resolve().name, f"{VERSION}-aarch64-apple-darwin"
-            )
+            self.assertEqual(current.resolve().name, f"{VERSION}-aarch64-apple-darwin")
             self.assertEqual(
                 (standalone / "auto-update-version").read_text(),
                 f"{VERSION}-aarch64-apple-darwin",
@@ -1247,28 +1219,17 @@ class InstallShTest(unittest.TestCase):
             visible = root / "install-bin/konex"
             original = visible.resolve()
 
-            daemon, _ = run_installer_in(
-                root, "latest", daemon_only=True, **options
-            )
+            daemon, _ = run_installer_in(root, "latest", daemon_only=True, **options)
             self.assertEqual(daemon.returncode, 0, daemon.stderr)
-            daemon_root = (
-                root / "codex-home/packages/konex/app-server-daemon"
-            )
-            release = daemon_root / "releases" / (
-                f"{VERSION}-aarch64-apple-darwin"
-            )
+            daemon_root = root / "codex-home/packages/konex/app-server-daemon"
+            release = daemon_root / "releases" / (f"{VERSION}-aarch64-apple-darwin")
             self.assertEqual((daemon_root / "current").resolve(), release)
             self.assertEqual(
                 (daemon_root / "auto-update-version").read_text(),
                 release.name,
             )
             self.assertEqual(visible.resolve(), original)
-            self.assertFalse(
-                (
-                    root
-                    / "codex-home/packages/standalone"
-                ).exists()
-            )
+            self.assertFalse((root / "codex-home/packages/standalone").exists())
 
             binary = release / "bin/konex"
             binary.write_text(
@@ -1277,11 +1238,11 @@ class InstallShTest(unittest.TestCase):
                 f"echo konex-cli {VERSION}\n"
             )
             binary.chmod(0o755)
-            incompatible, _ = run_installer_in(root, VERSION, daemon_only=True, **options)
-            self.assertNotEqual(incompatible.returncode, 0)
-            self.assertIn(
-                "does not support daemon-owned packages", incompatible.stderr
+            incompatible, _ = run_installer_in(
+                root, VERSION, daemon_only=True, **options
             )
+            self.assertNotEqual(incompatible.returncode, 0)
+            self.assertIn("does not support daemon-owned packages", incompatible.stderr)
             self.assertEqual((daemon_root / "current").resolve(), release)
 
     def test_updater_guard_rejects_changed_selection(self) -> None:
@@ -1430,10 +1391,7 @@ class InstallShTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(expected_error, result.stderr)
                 self.assertFalse(
-                    (
-                        root
-                        / "codex-home/packages/konex/standalone/current"
-                    ).exists()
+                    (root / "codex-home/packages/konex/standalone/current").exists()
                 )
 
     def test_unsupported_platforms_fail_before_network(self) -> None:
@@ -1555,9 +1513,7 @@ class InstallShTest(unittest.TestCase):
             "      Output information may be incomplete.\n"
             '      assuming "dev={device}" from mount table\n'
         )
-        unrelated = warning.format(
-            mount="/Volumes/unrelated", device=f"{device + 1:x}"
-        )
+        unrelated = warning.format(mount="/Volumes/unrelated", device=f"{device + 1:x}")
         for status, output, error, expected in (
             (0, matches, "", 0),
             (1, "", "", 0),
@@ -1582,9 +1538,7 @@ class InstallShTest(unittest.TestCase):
                         f"  printf '%s' {shlex.quote(output)}\n"
                         f"  printf '%s' {shlex.quote(error)} >&2\n"
                         f"  return {status}\n"
-                        "}\n"
-                        + function
-                        + "record_standalone_releases_in_use\n"
+                        "}\n" + function + "record_standalone_releases_in_use\n"
                     )
                     result = subprocess.run(
                         ["sh"],
@@ -1742,9 +1696,7 @@ class InstallShTest(unittest.TestCase):
                     self.assertNotIn(forbidden, contents)
 
     def test_windows_installer_uses_konex_contract(self) -> None:
-        contents = INSTALL_SCRIPT.with_name("install.ps1").read_text(
-            encoding="utf-8"
-        )
+        contents = INSTALL_SCRIPT.with_name("install.ps1").read_text(encoding="utf-8")
         for expected in (
             "konex-package-$Target.zip",
             "Programs\\Konex\\bin",
@@ -2050,9 +2002,7 @@ def create_package_release(
     archive_digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
     manifest_archive_digest = "0" * 64 if wrong_manifest_digest else archive_digest
     checksum_path = root / "konex-package_SHA256SUMS"
-    checksum_path.write_text(
-        f"{manifest_archive_digest}  {asset}\n", encoding="utf-8"
-    )
+    checksum_path.write_text(f"{manifest_archive_digest}  {asset}\n", encoding="utf-8")
     checksum_digest = hashlib.sha256(checksum_path.read_bytes()).hexdigest()
     metadata_json = json.dumps(
         {
@@ -2094,11 +2044,7 @@ def host_target() -> str:
     if system.sysname == "Darwin":
         return "aarch64-apple-darwin" if is_arm else "x86_64-apple-darwin"
     if system.sysname == "Linux":
-        return (
-            "aarch64-unknown-linux-gnu"
-            if is_arm
-            else "x86_64-unknown-linux-gnu"
-        )
+        return "aarch64-unknown-linux-gnu" if is_arm else "x86_64-unknown-linux-gnu"
     return "unsupported"
 
 

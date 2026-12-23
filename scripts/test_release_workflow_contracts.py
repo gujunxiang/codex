@@ -28,7 +28,9 @@ class PackageWorkflowContractTest(unittest.TestCase):
         self.assertIn("name: Verify published release assets", workflow)
         self.assertIn("install.sh", workflow)
         self.assertIn("install.ps1", workflow)
-        verify_assets = workflow[workflow.index("name: Verify published release assets") :]
+        verify_assets = workflow[
+            workflow.index("name: Verify published release assets") :
+        ]
         for binary in (
             "konex-aarch64-apple-darwin",
             "konex-aarch64-unknown-linux-gnu",
@@ -40,9 +42,7 @@ class PackageWorkflowContractTest(unittest.TestCase):
     def test_published_releases_cannot_be_replaced(self) -> None:
         workflow = PACKAGE_WORKFLOW.read_text(encoding="utf-8")
 
-        self.assertIn(
-            "Release ${TAG} is already published and immutable", workflow
-        )
+        self.assertIn("Release ${TAG} is already published and immutable", workflow)
 
     def test_draft_retry_accepts_only_verified_same_sha_draft(self) -> None:
         workflow = PACKAGE_WORKFLOW.read_text(encoding="utf-8")
@@ -55,15 +55,9 @@ class PackageWorkflowContractTest(unittest.TestCase):
         self.assertIn("Multiple GitHub releases found for tag ${TAG}", workflow)
         self.assertIn('release.get("tag_name") == tag', workflow)
         self.assertIn('release.get("target_commitish")', workflow)
-        self.assertIn(
-            "Release ${TAG} is already published and immutable", workflow
-        )
-        self.assertIn(
-            "Tag ${TAG} already points to ${ref_commit_sha}", workflow
-        )
-        self.assertIn(
-            "Existing draft ${TAG} target_commitish", workflow
-        )
+        self.assertIn("Release ${TAG} is already published and immutable", workflow)
+        self.assertIn("Tag ${TAG} already points to ${ref_commit_sha}", workflow)
+        self.assertIn("Existing draft ${TAG} target_commitish", workflow)
         self.assertIn(
             'if [[ -z "$release_target_commitish" || "$release_target_commitish" != "$GITHUB_SHA" ]]',
             workflow,
@@ -74,9 +68,7 @@ class PackageWorkflowContractTest(unittest.TestCase):
         )
         self.assertIn("allow_current_draft_tag=false", workflow)
         self.assertIn("allow_current_draft_tag=true", workflow)
-        self.assertIn(
-            "Retrying existing draft ${TAG} at ${GITHUB_SHA}", workflow
-        )
+        self.assertIn("Retrying existing draft ${TAG} at ${GITHUB_SHA}", workflow)
         self.assertIn(gate_error, workflow)
 
         gate = workflow.index(gate_error)
@@ -86,18 +78,18 @@ class PackageWorkflowContractTest(unittest.TestCase):
             workflow.index("allow_current_draft_tag=true"),
         )
         self.assertLess(workflow.index("allow_current_draft_tag=true"), gate)
-        self.assertLess(gate, workflow.index('gh api --method DELETE'))
+        self.assertLess(gate, workflow.index("gh api --method DELETE"))
         self.assertLess(gate, workflow.index('gh release create "$TAG"'))
         self.assertLess(
             workflow.index("Release ${TAG} is already published and immutable"),
-            workflow.index('gh api --method DELETE'),
+            workflow.index("gh api --method DELETE"),
         )
 
     def test_release_lookup_handles_lazy_tag_draft_and_pagination(self) -> None:
         workflow = PACKAGE_WORKFLOW.read_text(encoding="utf-8")
         sha = "0123456789abcdef0123456789abcdef01234567"
 
-        ref_marker = '            python3 - "$ref_state" <<\'PY\'\n'
+        ref_marker = "            python3 - \"$ref_state\" <<'PY'\n"
         ref_start = workflow.index(ref_marker) + len(ref_marker)
         ref_end = workflow.index("\n          PY\n", ref_start)
         ref_program = textwrap.dedent(workflow[ref_start:ref_end] + "\n")
@@ -123,9 +115,7 @@ class PackageWorkflowContractTest(unittest.TestCase):
                 json.dumps(
                     {
                         "data": {
-                            "repository": {
-                                "ref": {"target": {"target": {"oid": sha}}}
-                            }
+                            "repository": {"ref": {"target": {"target": {"oid": sha}}}}
                         }
                     }
                 ),
@@ -136,14 +126,10 @@ class PackageWorkflowContractTest(unittest.TestCase):
         )
         self.assertEqual(existing_ref.stdout.strip(), sha)
 
-        release_marker = (
-            '            python3 - "$releases_json" "$TAG" <<\'PY\'\n'
-        )
+        release_marker = '            python3 - "$releases_json" "$TAG" <<\'PY\'\n'
         release_start = workflow.index(release_marker) + len(release_marker)
         release_end = workflow.index("\n          PY\n", release_start)
-        release_program = textwrap.dedent(
-            workflow[release_start:release_end] + "\n"
-        )
+        release_program = textwrap.dedent(workflow[release_start:release_end] + "\n")
 
         def lookup(tag: str, payload: object) -> list[str]:
             result = subprocess.run(
@@ -209,7 +195,7 @@ class PackageWorkflowContractTest(unittest.TestCase):
         marker = "              python3 -c '\n"
         start = workflow.index(marker) + len(marker)
         end = workflow.index(
-            "\n          ' \"$VERSION\" \"$allow_current_draft_tag\"", start
+            '\n          \' "$VERSION" "$allow_current_draft_tag"', start
         )
         program = textwrap.dedent(workflow[start:end] + "\n")
 
@@ -290,12 +276,8 @@ class SyncWorkflowContractTest(unittest.TestCase):
     def test_normalizes_versions_and_rejects_upstream_downgrades(self) -> None:
         workflow = SYNC_WORKFLOW.read_text(encoding="utf-8")
 
-        self.assertIn(
-            "does not contain previously imported", workflow
-        )
-        self.assertIn(
-            "normalize version before upstream rust-v${TARGET}", workflow
-        )
+        self.assertIn("does not contain previously imported", workflow)
+        self.assertIn("normalize version before upstream rust-v${TARGET}", workflow)
         self.assertIn(
             "Merged branch does not contain upstream rust-v${TARGET}", workflow
         )
@@ -393,7 +375,7 @@ class UpstreamAncestryTest(unittest.TestCase):
             )
 
             workflow = SYNC_WORKFLOW.read_text(encoding="utf-8")
-            self.assertIn('git merge -s ours --allow-unrelated-histories', workflow)
+            self.assertIn("git merge -s ours --allow-unrelated-histories", workflow)
             self.assertIn("git merge-base --is-ancestor", workflow)
             self.assertIn("gh pr merge", workflow)
             self.assertIn("--merge", workflow)
@@ -483,9 +465,7 @@ class IndependentVersionMergeTest(unittest.TestCase):
                 encoding="utf-8"
             )
             self.assertIn('version = "0.179.0"', normalized_manifest)
-            self.assertIn(
-                'synced_upstream_tag = "rust-v0.179.0"', normalized_manifest
-            )
+            self.assertIn('synced_upstream_tag = "rust-v0.179.0"', normalized_manifest)
             self.assertIn(
                 'synced_upstream_commit = "1111111111111111111111111111111111111111"',
                 normalized_manifest,
