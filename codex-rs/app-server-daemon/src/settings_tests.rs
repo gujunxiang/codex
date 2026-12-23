@@ -133,8 +133,8 @@ async fn update_interval_accepts_long_values_and_rejects_zero() {
 #[tokio::test]
 async fn telemetry_distinguishes_presence_from_default_values() -> anyhow::Result<()> {
     let home = TempDir::new()?;
-    let dir = home.path().join("app-server-daemon");
-    tokio::fs::create_dir(&dir).await?;
+    let dir = home.path().join("konex/app-server-daemon");
+    tokio::fs::create_dir_all(&dir).await?;
     let path = dir.join("settings.json");
     for (contents, presence) in [
         ("{}", "default"),

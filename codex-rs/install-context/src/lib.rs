@@ -19,8 +19,102 @@ const PACKAGE_METADATA_FILENAME: &str = "codex-package.json";
 const PATH_DIRNAME: &str = "codex-path";
 const RELEASES_DIRNAME: &str = "releases";
 const RESOURCES_DIRNAME: &str = "codex-resources";
-const STANDALONE_PACKAGES_DIRNAME: &str = "standalone";
 static INSTALL_CONTEXT: OnceLock<InstallContext> = OnceLock::new();
+
+pub const KONEX_GITHUB_REPO: &str = "gujunxiang/codex";
+pub const KONEX_REPOSITORY_URL: &str = "https://github.com/gujunxiang/codex";
+pub const KONEX_LATEST_RELEASE_API_URL: &str =
+    "https://api.github.com/repos/gujunxiang/codex/releases/latest";
+pub const KONEX_LATEST_RELEASE_URL: &str = "https://github.com/gujunxiang/codex/releases/latest";
+pub const KONEX_INSTALLER_URL_UNIX: &str =
+    "https://github.com/gujunxiang/codex/releases/latest/download/install.sh";
+pub const KONEX_INSTALLER_URL_WINDOWS: &str =
+    "https://github.com/gujunxiang/codex/releases/latest/download/install.ps1";
+pub const KONEX_STANDALONE_PACKAGE_DIR: &str = "packages/konex/standalone";
+pub const KONEX_DAEMON_PACKAGE_DIR: &str = "packages/konex/app-server-daemon";
+const KONEX_STATE_DIR_NAME: &str = "konex";
+const KONEX_DAEMON_STATE_DIR_NAME: &str = "app-server-daemon";
+const KONEX_APP_SERVER_CONTROL_DIR_NAME: &str = "app-server-control";
+const KONEX_DAEMON_SETTINGS_FILE_NAME: &str = "settings.json";
+const KONEX_VERSION_CACHE_FILE_NAME: &str = "version.json";
+pub const KONEX_DAEMON_RECOVERY_FILE_NAME: &str = "loaded-threads.json";
+pub const KONEX_SUPPORTED_UPDATE_TARGETS: [&str; 4] = [
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+];
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const KONEX_UPDATE_TARGET: Option<&str> = Some("aarch64-apple-darwin");
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+const KONEX_UPDATE_TARGET: Option<&str> = Some("x86_64-pc-windows-msvc");
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+const KONEX_UPDATE_TARGET: Option<&str> = Some("x86_64-unknown-linux-gnu");
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+const KONEX_UPDATE_TARGET: Option<&str> = Some("aarch64-unknown-linux-gnu");
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"),
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+)))]
+const KONEX_UPDATE_TARGET: Option<&str> = None;
+
+pub const fn current_konex_update_target() -> Option<&'static str> {
+    KONEX_UPDATE_TARGET
+}
+
+pub fn konex_state_dir(codex_home: &Path) -> PathBuf {
+    codex_home.join(KONEX_STATE_DIR_NAME)
+}
+
+pub fn konex_daemon_state_dir(codex_home: &Path) -> PathBuf {
+    konex_state_dir(codex_home).join(KONEX_DAEMON_STATE_DIR_NAME)
+}
+
+pub fn konex_daemon_settings_path(codex_home: &Path) -> PathBuf {
+    konex_daemon_state_dir(codex_home).join(KONEX_DAEMON_SETTINGS_FILE_NAME)
+}
+
+pub fn konex_app_server_control_dir(codex_home: &Path) -> PathBuf {
+    konex_state_dir(codex_home).join(KONEX_APP_SERVER_CONTROL_DIR_NAME)
+}
+
+pub fn konex_version_cache_path(codex_home: &Path) -> PathBuf {
+    konex_state_dir(codex_home).join(KONEX_VERSION_CACHE_FILE_NAME)
+}
+
+pub fn konex_daemon_settings_path_from_control_socket(socket_path: &Path) -> Option<PathBuf> {
+    let control_dir = socket_path.parent()?;
+    let state_dir = control_dir.parent()?;
+    if control_dir.file_name()?.to_str() != Some(KONEX_APP_SERVER_CONTROL_DIR_NAME)
+        || state_dir.file_name()?.to_str() != Some(KONEX_STATE_DIR_NAME)
+    {
+        return None;
+    }
+    Some(
+        state_dir
+            .join(KONEX_DAEMON_STATE_DIR_NAME)
+            .join(KONEX_DAEMON_SETTINGS_FILE_NAME),
+    )
+}
+
+pub fn parse_konex_release_tag(tag: &str) -> Option<&str> {
+    let version = tag.strip_prefix('v')?;
+    let mut parts = version.split('.');
+    for _ in 0..3 {
+        let part = parts.next()?;
+        if part.is_empty()
+            || !part.bytes().all(|byte| byte.is_ascii_digit())
+            || (part.len() > 1 && part.starts_with('0'))
+        {
+            return None;
+        }
+        part.parse::<u64>().ok()?;
+    }
+    parts.next().is_none().then_some(version)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StandalonePlatform {
@@ -55,9 +149,9 @@ pub struct InstallContext {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum InstallMethod {
     Standalone {
-        /// The managed standalone release directory. Legacy installs use paths
-        /// such as
-        /// `~/.codex/packages/standalone/releases/0.111.0-x86_64-unknown-linux-musl`.
+        /// The Konex-managed release directory. Konex installs use paths such
+        /// as
+        /// `~/.codex/packages/konex/standalone/releases/0.179.1-x86_64-unknown-linux-gnu`.
         /// Package-layout installs use the package root that contains `bin/`,
         /// `codex-resources/`, and `codex-path/`.
         release_dir: AbsolutePathBuf,
@@ -148,6 +242,55 @@ impl InstallContext {
             std::fs::read_to_string(package_layout.package_dir.join(PACKAGE_METADATA_FILENAME))
                 .ok()?;
         serde_json::from_str(&manifest).ok()
+    }
+
+    /// Whether this process is running from a Konex-managed package that is
+    /// eligible for updates from the Konex release channel.
+    pub fn supports_konex_self_update(&self) -> bool {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct KonexUpdateManifest {
+            layout_version: u32,
+            version: Version,
+            target: String,
+            variant: String,
+            entrypoint: String,
+        }
+
+        let Ok(current_version) = Version::parse(env!("CARGO_PKG_VERSION")) else {
+            return false;
+        };
+        let InstallMethod::Standalone { release_dir, .. } = &self.method else {
+            return false;
+        };
+        if !is_konex_release_path(release_dir.as_path()) {
+            return false;
+        }
+        let Some(package_layout) = &self.package_layout else {
+            return false;
+        };
+        let Ok(contents) =
+            std::fs::read_to_string(package_layout.package_dir.join(PACKAGE_METADATA_FILENAME))
+        else {
+            return false;
+        };
+        let Ok(manifest) = serde_json::from_str::<KonexUpdateManifest>(&contents) else {
+            return false;
+        };
+        let expected_entrypoint = if cfg!(windows) {
+            "bin/konex.exe"
+        } else {
+            "bin/konex"
+        };
+        manifest.layout_version == 1
+            && manifest.version == current_version
+            && manifest.variant == "codex"
+            && current_konex_update_target() == Some(manifest.target.as_str())
+            && manifest.entrypoint == expected_entrypoint
+            && package_layout
+                .package_dir
+                .join(&manifest.entrypoint)
+                .is_file()
     }
 
     pub fn rg_command(&self) -> PathBuf {
@@ -325,8 +468,7 @@ fn standalone_install_method(
         canonical_absolute_path(exe_path)?.parent()?
     };
     let releases_root = canonical_codex_home
-        .join("packages")
-        .join(STANDALONE_PACKAGES_DIRNAME)
+        .join(KONEX_STANDALONE_PACKAGE_DIR)
         .join(RELEASES_DIRNAME);
     if !release_dir.starts_with(releases_root.as_path()) {
         return None;
@@ -337,6 +479,19 @@ fn standalone_install_method(
         release_dir,
         resources_dir: resources_dir.is_dir().then_some(resources_dir),
         platform: standalone_platform(),
+    })
+}
+
+fn is_konex_release_path(path: &Path) -> bool {
+    let components: Vec<_> = path
+        .components()
+        .map(|component| component.as_os_str())
+        .collect();
+    components.windows(4).any(|window| {
+        window[0] == OsStr::new("packages")
+            && window[1] == OsStr::new("konex")
+            && window[2] == OsStr::new("standalone")
+            && window[3] == OsStr::new(RELEASES_DIRNAME)
     })
 }
 

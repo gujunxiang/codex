@@ -95,7 +95,7 @@ fn detects_standalone_install_from_release_layout() -> std::io::Result<()> {
     let codex_home = tempfile::tempdir()?;
     let release_dir = codex_home
         .path()
-        .join("packages/standalone/releases/1.2.3-x86_64-unknown-linux-musl");
+        .join("packages/konex/standalone/releases/1.2.3-x86_64-unknown-linux-gnu");
     let resources_dir = release_dir.join(RESOURCES_DIRNAME);
     fs::create_dir_all(&resources_dir)?;
     let exe_path = release_dir.join(if cfg!(windows) { "codex.exe" } else { "codex" });
@@ -152,7 +152,7 @@ fn standalone_rg_falls_back_when_resources_are_missing() -> std::io::Result<()> 
     let codex_home = tempfile::tempdir()?;
     let release_dir = codex_home
         .path()
-        .join("packages/standalone/releases/1.2.3-x86_64-unknown-linux-musl");
+        .join("packages/konex/standalone/releases/1.2.3-x86_64-unknown-linux-gnu");
     fs::create_dir_all(&release_dir)?;
     let exe_path = release_dir.join(if cfg!(windows) { "codex.exe" } else { "codex" });
     fs::write(&exe_path, "")?;
@@ -286,7 +286,7 @@ fn standalone_package_layout_keeps_standalone_install_method() -> std::io::Resul
     let codex_home = tempfile::tempdir()?;
     let package_dir = codex_home
         .path()
-        .join("packages/standalone/releases/1.2.3-x86_64-unknown-linux-musl");
+        .join("packages/konex/standalone/releases/1.2.3-x86_64-unknown-linux-gnu");
     let bin_dir = package_dir.join(BIN_DIRNAME);
     let resources_dir = package_dir.join(RESOURCES_DIRNAME);
     let path_dir = package_dir.join(PATH_DIRNAME);
@@ -513,6 +513,197 @@ fn brew_is_detected_on_macos_prefixes() {
             method: InstallMethod::Brew,
             package_layout: None,
         }
+    );
+}
+
+#[test]
+fn konex_self_update_requires_konex_namespace_target_and_entrypoint() -> std::io::Result<()> {
+    let codex_home = tempfile::tempdir()?;
+    let host_target = current_konex_update_target();
+    let target = host_target.unwrap_or(KONEX_SUPPORTED_UPDATE_TARGETS[0]);
+    let version = env!("CARGO_PKG_VERSION");
+    let release_dir = codex_home.path().join(format!(
+        "packages/konex/standalone/releases/{version}-{target}"
+    ));
+    let bin_dir = release_dir.join("bin");
+    fs::create_dir_all(&bin_dir)?;
+    fs::create_dir_all(release_dir.join(RESOURCES_DIRNAME))?;
+    fs::create_dir_all(release_dir.join(PATH_DIRNAME))?;
+    let entrypoint = if cfg!(windows) {
+        "bin/konex.exe"
+    } else {
+        "bin/konex"
+    };
+    let executable = release_dir.join(entrypoint);
+    fs::write(&executable, "")?;
+    fs::write(
+        release_dir.join(PACKAGE_METADATA_FILENAME),
+        serde_json::json!({
+            "layoutVersion": 1,
+            "version": version,
+            "target": target,
+            "variant": "codex",
+            "entrypoint": entrypoint,
+        })
+        .to_string(),
+    )?;
+
+    let context = InstallContext::from_exe_with_codex_home(
+        /*is_macos*/ false,
+        /*current_exe*/ Some(&executable),
+        /*method_override*/ None,
+        /*codex_home*/ Some(codex_home.path()),
+    );
+    assert_eq!(context.supports_konex_self_update(), host_target.is_some());
+
+    fs::write(
+        release_dir.join(PACKAGE_METADATA_FILENAME),
+        serde_json::json!({
+            "layoutVersion": 1,
+            "version": version,
+            "target": "x86_64-unknown-linux-musl",
+            "variant": "codex",
+            "entrypoint": entrypoint,
+        })
+        .to_string(),
+    )?;
+    assert!(!context.supports_konex_self_update());
+
+    let wrong_entrypoint = if cfg!(windows) {
+        "bin/codex.exe"
+    } else {
+        "bin/codex"
+    };
+    fs::write(
+        release_dir.join(PACKAGE_METADATA_FILENAME),
+        serde_json::json!({
+            "layoutVersion": 1,
+            "version": version,
+            "target": target,
+            "variant": "codex",
+            "entrypoint": wrong_entrypoint,
+        })
+        .to_string(),
+    )?;
+    assert!(!context.supports_konex_self_update());
+
+    for (field, value) in [
+        ("layoutVersion", serde_json::json!(2)),
+        ("variant", serde_json::json!("codex-app-server")),
+        ("version", serde_json::json!("0.0.0")),
+    ] {
+        let mut manifest = serde_json::json!({
+            "layoutVersion": 1,
+            "version": version,
+            "target": target,
+            "variant": "codex",
+            "entrypoint": entrypoint,
+        });
+        manifest[field] = value;
+        fs::write(
+            release_dir.join(PACKAGE_METADATA_FILENAME),
+            manifest.to_string(),
+        )?;
+        assert!(
+            !context.supports_konex_self_update(),
+            "unexpected support for invalid {field}"
+        );
+    }
+
+    fs::write(
+        release_dir.join(PACKAGE_METADATA_FILENAME),
+        serde_json::json!({
+            "layoutVersion": 1,
+            "version": version,
+            "target": target,
+            "variant": "codex",
+            "entrypoint": entrypoint,
+        })
+        .to_string(),
+    )?;
+    let legacy_dir = codex_home
+        .path()
+        .join(format!("packages/standalone/releases/0.179.1-{target}"));
+    let legacy_bin = legacy_dir.join("bin");
+    fs::create_dir_all(&legacy_bin)?;
+    let legacy_executable = legacy_dir.join(entrypoint);
+    fs::write(&legacy_executable, "")?;
+    fs::write(
+        legacy_dir.join(PACKAGE_METADATA_FILENAME),
+        serde_json::json!({
+            "layoutVersion": 1,
+            "version": version,
+            "target": target,
+            "variant": "codex",
+            "entrypoint": entrypoint,
+        })
+        .to_string(),
+    )?;
+    let legacy_context = InstallContext::from_exe_with_codex_home(
+        /*is_macos*/ false,
+        /*current_exe*/ Some(&legacy_executable),
+        /*method_override*/ None,
+        /*codex_home*/ Some(codex_home.path()),
+    );
+    assert_eq!(legacy_context.method, InstallMethod::Other);
+    assert!(!legacy_context.supports_konex_self_update());
+    Ok(())
+}
+
+#[test]
+fn parses_only_strict_stable_konex_release_tags() {
+    assert_eq!(parse_konex_release_tag("v0.179.1"), Some("0.179.1"));
+    assert_eq!(
+        parse_konex_release_tag("v18446744073709551615.0.0"),
+        Some("18446744073709551615.0.0")
+    );
+    for invalid in [
+        "rust-v0.179.1",
+        "0.179.1",
+        "v01.2.3",
+        "v1.02.3",
+        "v1.2.03",
+        "v0.179.1-beta.1",
+        "v+1.2.3",
+        "v 1.2.3",
+        "v1.2.3 ",
+        "v1.2.3\n",
+        "v1.2.3.4",
+        "v1..3",
+        "v18446744073709551616.0.0",
+    ] {
+        assert_eq!(parse_konex_release_tag(invalid), None, "{invalid:?}");
+    }
+}
+
+#[test]
+fn konex_runtime_paths_stay_under_the_konex_namespace() {
+    let home = Path::new("/tmp/codex-home");
+    let state_dir = home.join("konex");
+    let daemon_dir = state_dir.join("app-server-daemon");
+    let control_dir = state_dir.join("app-server-control");
+    assert_eq!(konex_state_dir(home), state_dir);
+    assert_eq!(konex_daemon_state_dir(home), daemon_dir);
+    assert_eq!(
+        konex_daemon_settings_path(home),
+        daemon_dir.join("settings.json")
+    );
+    assert_eq!(konex_app_server_control_dir(home), control_dir);
+    assert_eq!(
+        konex_version_cache_path(home),
+        state_dir.join("version.json")
+    );
+    assert_eq!(
+        konex_daemon_settings_path_from_control_socket(
+            &control_dir.join("app-server-control.sock")
+        ),
+        Some(daemon_dir.join("settings.json"))
+    );
+    assert_eq!(
+        konex_daemon_settings_path_from_control_socket(
+            &home.join("app-server-control/app-server-control.sock")
+        ),
+        None
     );
 }
 

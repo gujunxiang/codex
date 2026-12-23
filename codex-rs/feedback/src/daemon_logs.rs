@@ -7,6 +7,8 @@ use std::io::Read;
 use std::io::Seek;
 use std::path::Path;
 
+use codex_install_context::konex_daemon_state_dir;
+
 use crate::FeedbackAttachment;
 
 const MAX_LOG_BYTES: u64 = 256 * 1024;
@@ -15,7 +17,7 @@ const LOG_NAMES: [&str; 2] = ["daemon-updater.stderr.log", "app-server-updater.s
 /// Collect at most two 256 KiB updater tails (512 KiB total) from the app-server host.
 /// Call only after feedback consent includes logs, on a blocking worker.
 pub fn daemon_log_attachments(codex_home: &Path) -> Vec<FeedbackAttachment> {
-    let directory = codex_home.join("app-server-daemon");
+    let directory = konex_daemon_state_dir(codex_home);
     let mut attachments = Vec::new();
     for suffix in ["", ".previous"] {
         for name in LOG_NAMES {

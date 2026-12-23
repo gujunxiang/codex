@@ -69,10 +69,10 @@ async fn daemon_menu_is_read_only_and_confirmation_can_cancel_or_handoff() {
     app.chat_widget = chat;
     let package = tempfile::tempdir().unwrap();
     std::fs::create_dir(package.path().join("bin")).unwrap();
-    std::fs::write(package.path().join("bin/codex"), "CLI").unwrap();
+    std::fs::write(package.path().join("bin/konex"), "CLI").unwrap();
     std::fs::write(package.path().join("codex-package.json"), "{}").unwrap();
     app.daemon_cli_executable =
-        Some(AbsolutePathBuf::from_absolute_path(package.path().join("bin/codex")).unwrap());
+        Some(AbsolutePathBuf::from_absolute_path(package.path().join("bin/konex")).unwrap());
     app.app_server_target = AppServerTarget::LocalDaemon {
         allow_embedded_fallback: true,
         endpoint: crate::RemoteAppServerEndpoint::UnixSocket {
@@ -116,9 +116,9 @@ async fn daemon_menu_is_read_only_and_confirmation_can_cancel_or_handoff() {
         );
         app.daemon_cli_executable = Some(
             AbsolutePathBuf::from_absolute_path(if cfg!(windows) {
-                r"C:\cli-build\bin\codex"
+                r"C:\cli-build\bin\konex"
             } else {
-                "/x/cli-build/bin/codex"
+                "/x/cli-build/bin/konex"
             })
             .unwrap(),
         );
@@ -126,7 +126,7 @@ async fn daemon_menu_is_read_only_and_confirmation_can_cancel_or_handoff() {
         insta::assert_snapshot!(
             snapshot,
             render_bottom_popup(&app.chat_widget, width)
-                .replace(r"C:\cli-build\bin\codex", "/x/cli-build/bin/codex")
+                .replace(r"C:\cli-build\bin\konex", "/x/cli-build/bin/konex")
         );
         // The default choice cancels without emitting an update or exiting.
         app.chat_widget.handle_key_event(KeyCode::Enter.into());

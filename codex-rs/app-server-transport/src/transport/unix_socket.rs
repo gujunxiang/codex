@@ -77,6 +77,9 @@ pub async fn bind_private_daemon_socket(
         use std::os::unix::fs::MetadataExt;
 
         if let Some(parent) = socket_path.as_path().parent() {
+            if let Some(grandparent) = parent.parent() {
+                tokio::fs::create_dir_all(grandparent).await?;
+            }
             // The advertised path is only an alias; preserve existing parents.
             match tokio::fs::DirBuilder::new()
                 .mode(0o700)
@@ -114,6 +117,9 @@ pub async fn bind_private_daemon_socket(
     #[cfg(windows)]
     let (socket_path, directory_guard) = {
         if let Some(parent) = socket_path.as_path().parent() {
+            if let Some(grandparent) = parent.parent() {
+                tokio::fs::create_dir_all(grandparent).await?;
+            }
             codex_uds::prepare_private_socket_directory(parent).await?;
         }
         let (path, guard) = codex_uds::validate_private_socket_path(socket_path.as_path())?;
@@ -379,6 +385,9 @@ pub async fn acquire_app_server_startup_lock(
     startup_lock_path: AbsolutePathBuf,
 ) -> IoResult<AppServerStartupLock> {
     if let Some(parent) = startup_lock_path.as_path().parent() {
+        if let Some(grandparent) = parent.parent() {
+            tokio::fs::create_dir_all(grandparent).await?;
+        }
         codex_uds::prepare_private_socket_directory(parent).await?;
     }
     tokio::task::spawn_blocking(move || {
@@ -408,6 +417,9 @@ pub(super) async fn acquire_removable_app_server_startup_lock(
     let parent = startup_lock_path.as_path().parent().ok_or_else(|| {
         std::io::Error::new(ErrorKind::InvalidInput, "startup lock must have a parent")
     })?;
+    if let Some(grandparent) = parent.parent() {
+        tokio::fs::create_dir_all(grandparent).await?;
+    }
     codex_uds::prepare_private_socket_directory(parent).await?;
     loop {
         let startup_lock_path = startup_lock_path.clone();

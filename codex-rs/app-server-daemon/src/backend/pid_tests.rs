@@ -285,10 +285,10 @@ async fn start_retries_stale_empty_pid_file_under_its_own_lock() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn legacy_launch_clears_recovery_best_effort() {
+async fn failed_launch_clears_recovery_best_effort() {
     for snapshot_is_directory in [false, true] {
         let home = TempDir::new().expect("temp dir");
-        let state_dir = home.path().join("app-server-daemon");
+        let state_dir = home.path().join("konex/app-server-daemon");
         std::fs::create_dir_all(&state_dir).expect("state dir");
         let recovery_file = codex_app_server_transport::daemon_recovery_file_path(home.path());
         if snapshot_is_directory {
@@ -298,9 +298,10 @@ async fn legacy_launch_clears_recovery_best_effort() {
         }
         let backend = PidBackend::new(
             home.path().join("missing-codex"),
-            state_dir.join("app-server.pid"),
+            state_dir.join("daemon.pid"),
             /*remote_control_enabled*/ false,
-        );
+        )
+        .with_codex_home(home.path().to_path_buf());
 
         let error = backend.start().await.expect_err("missing binary");
         assert!(
@@ -702,6 +703,7 @@ fn update_loop_uses_hidden_app_server_subcommand() {
     let backend = PidBackend {
         feature_overrides: Default::default(),
         codex_bin: "codex".into(),
+        codex_home: None,
         pid_file: "updater.pid".into(),
         lock_file: "updater.pid.lock".into(),
         command_kind: PidCommandKind::UpdateLoop {

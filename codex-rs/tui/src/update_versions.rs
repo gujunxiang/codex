@@ -8,10 +8,11 @@ pub(crate) fn is_newer(latest: &str, current: &str) -> Option<bool> {
 
 #[cfg(any(not(debug_assertions), test))]
 pub(crate) fn extract_version_from_latest_tag(latest_tag_name: &str) -> anyhow::Result<String> {
-    latest_tag_name
-        .strip_prefix("rust-v")
+    codex_install_context::parse_konex_release_tag(latest_tag_name)
         .map(str::to_owned)
-        .ok_or_else(|| anyhow::anyhow!("Failed to parse latest tag name '{latest_tag_name}'"))
+        .ok_or_else(|| {
+            anyhow::anyhow!("Failed to parse latest Konex release tag '{latest_tag_name}'")
+        })
 }
 
 #[cfg(any(not(debug_assertions), test))]
@@ -66,6 +67,9 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     let maj = iter.next()?.parse::<u64>().ok()?;
     let min = iter.next()?.parse::<u64>().ok()?;
     let pat = iter.next()?.parse::<u64>().ok()?;
+    if iter.next().is_some() {
+        return None;
+    }
     Some((maj, min, pat))
 }
 
@@ -97,14 +101,29 @@ mod tests {
     #[test]
     fn extracts_version_from_latest_tag() {
         assert_eq!(
-            extract_version_from_latest_tag("rust-v1.5.0").expect("failed to parse version"),
+            extract_version_from_latest_tag("v1.5.0").expect("failed to parse version"),
             "1.5.0"
         );
     }
 
     #[test]
-    fn latest_tag_without_prefix_is_invalid() {
-        assert!(extract_version_from_latest_tag("v1.5.0").is_err());
+    fn latest_tag_must_be_a_stable_konex_version() {
+        for invalid in [
+            "rust-v1.5.0",
+            "1.5.0",
+            "v1.5.0-beta.1",
+            "v1.5.0+build.1",
+            "v1.5.0.1",
+            "v+1.5.0",
+            "v 1.5.0",
+            "v1.5.0 ",
+            "v1.5.0\n",
+        ] {
+            assert!(
+                extract_version_from_latest_tag(invalid).is_err(),
+                "{invalid}"
+            );
+        }
     }
 
     #[test]

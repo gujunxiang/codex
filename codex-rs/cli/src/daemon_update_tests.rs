@@ -13,19 +13,17 @@ use std::os::unix::fs::PermissionsExt;
 async fn package_update_runs_outside_the_project() -> anyhow::Result<()> {
     const CHILD: &str = "CODEX_TEST_PACKAGE_UPDATE_CHILD";
     if std::env::var_os(CHILD).is_some() {
-        return update_cli_and_daemon(
-            UpdateAction::PnpmGlobalLatest,
-            &CliConfigOverrides::default(),
-        )
-        .await;
+        return update_cli_and_daemon(UpdateAction::StandaloneUnix, &CliConfigOverrides::default())
+            .await;
     }
 
     let project = tempfile::tempdir()?;
     let bin = tempfile::tempdir()?;
     codex_utils_cargo_bin::write_executable(
-        &bin.path().join("pnpm"),
-        "#!/bin/sh\npwd -P > \"$0.cwd\"\n",
+        &bin.path().join("curl"),
+        "#!/bin/sh\npwd -P > \"$0.cwd\"\necho :\n",
     )?;
+    let path = format!("{}:/usr/bin:/bin", bin.path().display());
     let mut command = assert_cmd::Command::new(std::env::current_exe()?);
     command
         .args([
@@ -36,25 +34,28 @@ async fn package_update_runs_outside_the_project() -> anyhow::Result<()> {
         .env_clear()
         .env("CODEX_HOME", project.path().join("missing"))
         .env("TMPDIR", project.path())
-        .env("PATH", bin.path())
+        .env("PATH", path)
         .env(CHILD, "1")
         .arg("--nocapture");
     command.assert().success();
     command.env("CODEX_HOME", project.path()).assert().success();
 
-    let cwd = std::fs::read_to_string(bin.path().join("pnpm.cwd"))?;
+    let cwd = std::fs::read_to_string(bin.path().join("curl.cwd"))?;
     assert!(!std::path::Path::new(cwd.trim_end()).starts_with(project.path().canonicalize()?));
 
-    let root = project.path().join("packages/app-server-daemon");
-    let release = "1.0.0-aarch64-apple-darwin";
-    let selected = root.join("releases").join(release);
+    let root = project.path().join("packages/konex/app-server-daemon");
+    let Some(target) = codex_install_context::current_konex_update_target() else {
+        return Ok(());
+    };
+    let release = format!("1.0.0-{target}");
+    let selected = root.join("releases").join(&release);
     std::fs::create_dir_all(selected.join("bin"))?;
-    std::fs::write(selected.join("bin/codex"), "")?;
+    std::fs::write(selected.join("bin/konex"), "")?;
     std::os::unix::fs::symlink(selected, root.join("current"))?;
     command.assert().success().stderr(contains("pinned"));
 
-    std::fs::write(root.join("auto-update-version"), release)?;
-    let state = project.path().join("app-server-daemon");
+    std::fs::write(root.join("auto-update-version"), &release)?;
+    let state = project.path().join("konex/app-server-daemon");
     std::fs::create_dir_all(&state)?;
     let settings = state.join("settings.json");
     std::fs::write(&settings, r#"{"updater":{"autoUpdateEnabled":false}}"#)?;
@@ -101,6 +102,65 @@ async fn package_update_runs_outside_the_project() -> anyhow::Result<()> {
         .stderr(contains("konex app-server daemon update"))
         .stderr(contains("/daemon"))
         .stderr(contains("konex app-server daemon start"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn standalone_update_absolutizes_relative_homes_before_changing_cwd() -> anyhow::Result<()> {
+    const CHILD: &str = "CODEX_TEST_ABSOLUTE_UPDATE_HOME_CHILD";
+    const OUTPUT: &str = "CODEX_TEST_ABSOLUTE_UPDATE_HOME_OUTPUT";
+    if std::env::var_os(CHILD).is_some() {
+        return run_update_action(UpdateAction::StandaloneUnix, /*cli_executable*/ None);
+    }
+
+    let project = tempfile::tempdir()?;
+    let bin = tempfile::tempdir()?;
+    let output_path = bin.path().join("curl-output");
+    std::fs::create_dir_all(project.path().join("home"))?;
+    std::fs::create_dir_all(project.path().join("codex-home"))?;
+    std::fs::create_dir_all(project.path().join("other-home"))?;
+    codex_utils_cargo_bin::write_executable(
+        &bin.path().join("curl"),
+        r#"#!/bin/sh
+{ pwd -P; printf '%s\n' "$KONEX_HOME" "$CODEX_HOME"; } > "$CODEX_TEST_ABSOLUTE_UPDATE_HOME_OUTPUT"
+echo :
+"#,
+    )?;
+    let path = format!("{}:/usr/bin:/bin", bin.path().display());
+    let project_path = std::path::absolute(project.path())?;
+    for (konex_home, codex_home, expected_home) in [
+        (Some("home"), None, project_path.join("home")),
+        (None, Some("codex-home"), project_path.join("codex-home")),
+        (Some("home"), Some("other-home"), project_path.join("home")),
+    ] {
+        let mut command = assert_cmd::Command::new(std::env::current_exe()?);
+        command
+            .args([
+                "--exact",
+                "daemon_update_tests::standalone_update_absolutizes_relative_homes_before_changing_cwd",
+                "--nocapture",
+            ])
+            .current_dir(project.path())
+            .env_clear()
+            .env("PATH", &path)
+            .env("TMPDIR", project.path())
+            .env(OUTPUT, &output_path)
+            .env(CHILD, "1");
+        if let Some(konex_home) = konex_home {
+            command.env("KONEX_HOME", konex_home);
+        }
+        if let Some(codex_home) = codex_home {
+            command.env("CODEX_HOME", codex_home);
+        }
+        command.assert().success();
+        let output = std::fs::read_to_string(&output_path)?;
+        let actual: Vec<_> = output.lines().collect();
+        let expected_home = expected_home.to_string_lossy().into_owned();
+        assert_eq!(
+            actual,
+            vec!["/", expected_home.as_str(), expected_home.as_str()]
+        );
+    }
     Ok(())
 }
 

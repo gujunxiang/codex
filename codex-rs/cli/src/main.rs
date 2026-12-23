@@ -802,10 +802,12 @@ fn run_update_action(
         let executable = cli_executable
             .ok_or_else(|| anyhow::anyhow!("Cannot locate the launching Konex CLI"))?;
         println!("Updating the local background server...");
-        let status = std::process::Command::new(executable)
+        let mut command = std::process::Command::new(executable);
+        command
             .args(source.command_args())
-            .env(codex_app_server_daemon::telemetry::HANDOFF_ENV, "1")
-            .status()?;
+            .env(codex_app_server_daemon::telemetry::HANDOFF_ENV, "1");
+        configure_update_home(&mut command)?;
+        let status = command.status()?;
         anyhow::ensure!(
             status.success(),
             "Daemon update failed with status {status}"
@@ -815,7 +817,7 @@ fn run_update_action(
     }
     println!();
     let cmd_str = action.command_str();
-    println!("Updating Konex via `{cmd_str}`...");
+    println!("Updating Konex via `{}`...", action.display_command());
     let status = {
         #[cfg(windows)]
         {
@@ -836,10 +838,10 @@ fn run_update_action(
             // Resolve through PATH without consulting the project cwd. When
             // this returns a .cmd/.bat shim, std::process::Command routes the
             // absolute path through the system command processor.
-            std::process::Command::new(command_path)
-                .args(args)
-                .current_dir(update_cwd.path())
-                .status()?
+            let mut command = std::process::Command::new(command_path);
+            command.args(args).current_dir(update_cwd.path());
+            configure_update_home(&mut command)?;
+            command.status()?
         }
         #[cfg(not(windows))]
         {
@@ -849,17 +851,33 @@ fn run_update_action(
                 .iter()
                 .map(crate::wsl_paths::normalize_for_wsl)
                 .collect();
-            std::process::Command::new(&command_path)
+            let mut command = std::process::Command::new(&command_path);
+            command
                 .args(&normalized_args)
                 // Package managers search parent directories for project config and hooks.
-                .current_dir("/")
-                .status()?
+                .current_dir("/");
+            configure_update_home(&mut command)?;
+            command.status()?
         }
     };
     if !status.success() {
         anyhow::bail!("`{cmd_str}` failed with status {status}");
     }
     println!("\n🎉 Update ran successfully! Please restart Konex.");
+    Ok(())
+}
+
+fn configure_update_home(command: &mut std::process::Command) -> anyhow::Result<()> {
+    let configured = ["KONEX_HOME", "CODEX_HOME"]
+        .into_iter()
+        .find_map(|name| std::env::var_os(name).filter(|value| !value.as_os_str().is_empty()));
+    let home = match configured {
+        Some(value) => Some(std::path::absolute(value)?),
+        None => find_codex_home().ok().map(PathBuf::from),
+    };
+    if let Some(home) = home {
+        command.env("KONEX_HOME", &home).env("CODEX_HOME", &home);
+    }
     Ok(())
 }
 
@@ -872,7 +890,7 @@ fn resolve_windows_update_command_from_path(
         std::env::join_paths(std::env::split_paths(path_env).filter(|path| path.is_absolute()))?;
     if path_env.is_empty() {
         anyhow::bail!(
-            "Could not find an absolute update command `{command}` on PATH. Please update manually: https://developers.openai.com/codex/cli/"
+            "Could not find an absolute update command `{command}` on PATH. Reinstall Konex with the Konex installer: https://github.com/gujunxiang/codex"
         );
     }
     which::which_in_global(command, Some(&path_env))?
@@ -893,7 +911,7 @@ async fn run_update_command(root_config_overrides: &CliConfigOverrides) -> anyho
     {
         let Some(action) = codex_tui::get_update_action() else {
             anyhow::bail!(
-                "Could not detect the Konex installation method. Please update manually: https://developers.openai.com/codex/cli/"
+                "Konex self-update is unavailable for this installation method. Install Konex with the Konex installer to enable self-update: https://github.com/gujunxiang/codex"
             );
         };
         update_cli_and_daemon(action, root_config_overrides).await
@@ -920,7 +938,7 @@ async fn update_cli_and_daemon(
         eprintln!("Skipping the background server update because CODEX_EXEC_SERVER_URL is set.");
         Ok(None)
     } else {
-        // A standalone CLI update can replace a legacy daemon's pin marker.
+        // Resolve daemon eligibility before the standalone CLI installer runs.
         codex_app_server_daemon::CliUpdate::pending().await
     };
     run_update_action(action, /*cli_executable*/ None)?;
@@ -2955,7 +2973,7 @@ mod tests {
         assert_eq!(
             err.to_string(),
             format!(
-                "Could not find an absolute update command `{command}` on PATH. Please update manually: https://developers.openai.com/codex/cli/"
+                "Could not find an absolute update command `{command}` on PATH. Reinstall Konex with the Konex installer: https://github.com/gujunxiang/codex"
             )
         );
     }

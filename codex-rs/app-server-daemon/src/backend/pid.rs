@@ -41,6 +41,7 @@ const STDERR_DIAGNOSTIC_BYTES: u64 = 64 * 1024;
 pub(crate) struct PidBackend {
     pub(super) feature_overrides: BTreeMap<String, bool>,
     codex_bin: PathBuf,
+    codex_home: Option<PathBuf>,
     pid_file: PathBuf,
     lock_file: PathBuf,
     command_kind: PidCommandKind,
@@ -120,6 +121,7 @@ impl PidBackend {
         Self {
             feature_overrides: BTreeMap::new(),
             codex_bin,
+            codex_home: None,
             pid_file,
             lock_file,
             command_kind: PidCommandKind::AppServer {
@@ -137,10 +139,16 @@ impl PidBackend {
         Self {
             feature_overrides: BTreeMap::new(),
             codex_bin,
+            codex_home: None,
             pid_file,
             lock_file,
             command_kind: PidCommandKind::UpdateLoop { restore_release },
         }
+    }
+
+    pub(crate) fn with_codex_home(mut self, codex_home: PathBuf) -> Self {
+        self.codex_home = Some(codex_home);
+        self
     }
 
     pub(crate) async fn is_starting_or_running(&self) -> Result<bool> {
@@ -204,11 +212,14 @@ impl PidBackend {
                 }
                 match self.command_kind {
                     PidCommandKind::AppServer { .. } => {
-                        let codex_home = self
-                            .pid_file
-                            .parent()
-                            .and_then(Path::parent)
-                            .context("daemon pid path has no Codex home")?;
+                        let codex_home = match &self.codex_home {
+                            Some(codex_home) => codex_home.as_path(),
+                            None => self
+                                .pid_file
+                                .parent()
+                                .and_then(Path::parent)
+                                .context("daemon pid path has no Codex home")?,
+                        };
                         let socket_path =
                             codex_app_server_transport::app_server_control_socket_path(codex_home)?;
                         if let Err(err) =

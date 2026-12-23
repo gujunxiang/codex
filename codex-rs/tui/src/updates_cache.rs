@@ -1,6 +1,8 @@
 use crate::legacy_core::config::Config;
 use chrono::DateTime;
 use chrono::Utc;
+use codex_install_context::KONEX_GITHUB_REPO;
+use codex_install_context::konex_version_cache_path;
 use serde::Deserialize;
 use serde::Serialize;
 use std::path::Path;
@@ -12,13 +14,13 @@ pub(crate) struct VersionInfo {
     // ISO-8601 timestamp (RFC3339)
     pub(crate) last_checked_at: DateTime<Utc>,
     #[serde(default)]
+    pub(crate) release_source: Option<String>,
+    #[serde(default)]
     pub(crate) dismissed_version: Option<String>,
 }
 
-const VERSION_FILENAME: &str = "version.json";
-
 pub(crate) fn version_filepath(config: &Config) -> PathBuf {
-    config.codex_home.join(VERSION_FILENAME).into_path_buf()
+    konex_version_cache_path(&config.codex_home)
 }
 
 pub(crate) fn read_version_info(version_file: &Path) -> anyhow::Result<VersionInfo> {
@@ -31,10 +33,11 @@ pub(crate) fn read_version_info(version_file: &Path) -> anyhow::Result<VersionIn
 pub(crate) async fn dismiss_version(config: &Config, version: &str) -> anyhow::Result<()> {
     let version_file = version_filepath(config);
     let mut info = match read_version_info(&version_file) {
-        Ok(info) => info,
-        Err(_) => VersionInfo {
+        Ok(info) if info.release_source.as_deref() == Some(KONEX_GITHUB_REPO) => info,
+        _ => VersionInfo {
             latest_version: version.to_string(),
             last_checked_at: DateTime::<Utc>::UNIX_EPOCH,
+            release_source: Some(KONEX_GITHUB_REPO.to_string()),
             dismissed_version: None,
         },
     };

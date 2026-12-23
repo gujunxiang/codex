@@ -1,6 +1,6 @@
 ---
 source: tui/src/app/daemon_menu_tests.rs
-expression: "render_bottom_popup(&app.chat_widget,\nwidth).replace(r\"C:\\cli-build\\bin\\codex\", \"/x/cli-build/bin/codex\")"
+expression: "render_bottom_popup(&app.chat_widget,\nwidth).replace(r\"C:\\cli-build\\bin\\konex\", \"/x/cli-build/bin/konex\")"
 ---
   Agent command center  Group: Project  ⌃g
    All 0   Needs you 0   Working 0   Ready 0   Inactive 0
@@ -13,7 +13,7 @@ expression: "render_bottom_popup(&app.chat_widget,\nwidth).replace(r\"C:\\cli-bu
       Install the latest public stable release. Restore production
       updates; keep your automatic-update setting.
       This may restart the daemon and interrupt active or queued work.
-      Codex exits to update in this terminal. Relaunch it afterward.
+      Konex exits to update in this terminal. Relaunch it afterward.
 
 
     › 1. Cancel

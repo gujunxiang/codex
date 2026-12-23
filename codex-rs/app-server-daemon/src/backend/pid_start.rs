@@ -26,6 +26,15 @@ impl PidBackend {
             .pid_file
             .parent()
             .context("daemon pid path has no parent")?;
+        #[cfg(unix)]
+        if let Some(grandparent) = parent.parent() {
+            fs::create_dir_all(grandparent).await.with_context(|| {
+                format!(
+                    "failed to create daemon state parent directory {}",
+                    grandparent.display()
+                )
+            })?;
+        }
         codex_uds::prepare_private_socket_directory(parent)
             .await
             .with_context(|| format!("failed to create pid directory {}", parent.display()))?;
@@ -164,9 +173,12 @@ impl PidBackend {
         {
             command.arg("--managed-daemon");
         } else if managed_app_server {
-            let codex_home = parent
-                .parent()
-                .context("daemon pid path has no Codex home")?;
+            let codex_home = match &self.codex_home {
+                Some(codex_home) => codex_home.as_path(),
+                None => parent
+                    .parent()
+                    .context("daemon pid path has no Codex home")?,
+            };
             let recovery_file = codex_app_server_transport::daemon_recovery_file_path(codex_home);
             match fs::remove_file(&recovery_file).await {
                 Ok(()) => {}

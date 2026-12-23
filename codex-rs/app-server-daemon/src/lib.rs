@@ -43,6 +43,7 @@ use backend::BackendPaths;
 use codex_app_server_protocol::RemoteControlConnectionStatus;
 use codex_app_server_protocol::RemoteControlPairingStartResponse;
 use codex_app_server_transport::app_server_control_socket_path;
+use codex_install_context::konex_daemon_state_dir;
 use codex_utils_home_dir::find_codex_home;
 use managed_install::managed_codex_bin;
 #[cfg(any(unix, windows))]
@@ -65,13 +66,10 @@ const START_TIMEOUT: Duration = Duration::from_secs(10);
 // Leave room for the longest graceful stop, forced-exit check, and restart.
 const OPERATION_LOCK_TIMEOUT: Duration =
     Duration::from_secs(MAX_SHUTDOWN_GRACE_SECONDS as u64 + 75);
-const LEGACY_PID_FILE_NAME: &str = "app-server.pid";
-const LEGACY_UPDATE_PID_FILE_NAME: &str = "app-server-updater.pid";
 const DAEMON_PID_FILE_NAME: &str = "daemon.pid";
 const DAEMON_UPDATE_PID_FILE_NAME: &str = "daemon-updater.pid";
 const OPERATION_LOCK_FILE_NAME: &str = "daemon.lock";
 const SETTINGS_FILE_NAME: &str = "settings.json";
-const STATE_DIR_NAME: &str = "app-server-daemon";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LifecycleCommand {
@@ -346,7 +344,7 @@ fn ensure_supported_platform() -> Result<()> {
 #[cfg(not(any(unix, windows)))]
 fn ensure_supported_platform() -> Result<()> {
     Err(anyhow!(
-        "codex app-server daemon lifecycle is only supported on Unix and Windows platforms"
+        "konex app-server daemon lifecycle is only supported on Unix and Windows platforms"
     ))
 }
 
@@ -360,6 +358,7 @@ enum Caller {
 #[derive(Clone)]
 struct Daemon {
     caller: Caller,
+    codex_home: PathBuf,
     socket_path: PathBuf,
     pid_file: PathBuf,
     update_pid_file: PathBuf,
@@ -374,20 +373,14 @@ impl Daemon {
         let socket_path = app_server_control_socket_path(codex_home.as_path())?
             .as_path()
             .to_path_buf();
-        let state_dir = codex_home.as_path().join(STATE_DIR_NAME);
+        let state_dir = konex_daemon_state_dir(codex_home.as_path());
         let managed_codex_bin = managed_codex_bin(codex_home.as_path());
-        // Old CLIs must not mistake a daemon-owned installation for their backend.
-        let (pid_file, update_pid_file) =
-            if managed_codex_bin.starts_with(codex_home.as_path().join("packages/standalone")) {
-                (LEGACY_PID_FILE_NAME, LEGACY_UPDATE_PID_FILE_NAME)
-            } else {
-                (DAEMON_PID_FILE_NAME, DAEMON_UPDATE_PID_FILE_NAME)
-            };
         Ok(Self {
             caller: Caller::LifecycleCommand,
+            codex_home: codex_home.to_path_buf(),
             socket_path,
-            pid_file: state_dir.join(pid_file),
-            update_pid_file: state_dir.join(update_pid_file),
+            pid_file: state_dir.join(DAEMON_PID_FILE_NAME),
+            update_pid_file: state_dir.join(DAEMON_UPDATE_PID_FILE_NAME),
             operation_lock_file: state_dir.join(OPERATION_LOCK_FILE_NAME),
             settings_file: state_dir.join(SETTINGS_FILE_NAME),
             managed_codex_bin,
@@ -403,31 +396,14 @@ impl Daemon {
 
     fn recovery_file(&self) -> Result<PathBuf> {
         Ok(codex_app_server_transport::daemon_recovery_file_path(
-            self.settings_file
-                .parent()
-                .and_then(Path::parent)
-                .context("daemon settings path has no Codex home")?,
+            &self.codex_home,
         ))
     }
 
-    // Call only after taking the operation lock: an explicit update may have
-    // migrated the package and PID namespace while this command was waiting.
     fn current_installation(&self) -> Result<Self> {
         let managed_codex_bin = self.current_managed_codex_bin()?;
-        let home = self
-            .settings_file
-            .parent()
-            .and_then(Path::parent)
-            .context("daemon settings path has no Codex home")?;
-        let (pid, updater) = if managed_codex_bin.starts_with(home.join("packages/standalone")) {
-            (LEGACY_PID_FILE_NAME, LEGACY_UPDATE_PID_FILE_NAME)
-        } else {
-            (DAEMON_PID_FILE_NAME, DAEMON_UPDATE_PID_FILE_NAME)
-        };
         Ok(Self {
             managed_codex_bin,
-            pid_file: self.pid_file.with_file_name(pid),
-            update_pid_file: self.update_pid_file.with_file_name(updater),
             ..self.clone()
         })
     }
@@ -541,7 +517,7 @@ impl Daemon {
             && self.running_backend(&settings).await?.is_none()
         {
             return Err(anyhow!(
-                "app server is running but is not managed by codex app-server daemon"
+                "app server is running but is not managed by Konex app-server daemon"
             ));
         }
         prepare_install::prepare(self, &settings).await?;
@@ -670,7 +646,7 @@ impl Daemon {
             }
         } else if client::probe(&self.socket_path).await.is_ok() {
             return Err(anyhow!(
-                "app server is running but is not managed by codex app-server daemon"
+                "app server is running but is not managed by Konex app-server daemon"
             ));
         } else {
             diagnostics::event("daemon_not_running", ());
@@ -721,7 +697,7 @@ impl Daemon {
 
         if client::probe(&self.socket_path).await.is_ok() {
             return Err(anyhow!(
-                "app server is running but is not managed by codex app-server daemon"
+                "app server is running but is not managed by Konex app-server daemon"
             ));
         }
 
@@ -844,7 +820,7 @@ impl Daemon {
 
         if backend.is_none() && client::probe(&self.socket_path).await.is_ok() {
             return Err(anyhow!(
-                "app server is running but is not managed by codex app-server daemon"
+                "app server is running but is not managed by Konex app-server daemon"
             ));
         }
 
@@ -914,7 +890,7 @@ impl Daemon {
             && self.running_backend(&settings).await?.is_none()
         {
             return Err(anyhow!(
-                "app server is running but is not managed by codex app-server daemon"
+                "app server is running but is not managed by Konex app-server daemon"
             ));
         }
         prepare_install::prepare(self, &settings).await?;
@@ -1081,36 +1057,20 @@ impl Daemon {
     }
 
     fn is_stable_standalone_release(&self) -> Result<bool> {
-        let codex_home = self
-            .settings_file
-            .parent()
-            .and_then(Path::parent)
-            .context("daemon settings path has no Codex home")?;
         Ok(managed_install::is_stable_standalone_release(
-            codex_home,
+            &self.codex_home,
             &self.current_managed_codex_bin()?,
         ))
     }
 
     fn current_managed_codex_bin(&self) -> Result<PathBuf> {
-        // An installer can move a legacy binary into bin/ while this updater runs.
-        let home = self
-            .settings_file
-            .parent()
-            .and_then(Path::parent)
-            .context("daemon settings path has no Codex home")?;
-        Ok(managed_install::managed_codex_bin(home))
+        Ok(managed_install::managed_codex_bin(&self.codex_home))
     }
 
     fn has_latest_selection_marker(&self) -> bool {
-        self.settings_file
-            .parent()
-            .and_then(Path::parent)
-            .is_some_and(|home| {
-                managed_install::package_root(home)
-                    .join("auto-update-version")
-                    .is_file()
-            })
+        managed_install::package_root(&self.codex_home)
+            .join("auto-update-version")
+            .is_file()
     }
 
     async fn is_bootstrapped(&self, settings: &DaemonSettings) -> Result<bool> {
@@ -1134,7 +1094,7 @@ impl Daemon {
 
         let managed_codex_path = self.managed_codex_bin.display();
         Err(anyhow!(
-            "daemon executable not found at {managed_codex_path}; run `codex app-server daemon update --from-cli` from a complete CLI package to repair and pin the daemon"
+            "daemon executable not found at {managed_codex_path}; run `konex app-server daemon update --from-cli` from a complete CLI package to repair and pin the daemon"
         ))
     }
 
@@ -1158,6 +1118,7 @@ impl Daemon {
         managed_codex_bin: &Path,
     ) -> BackendPaths {
         BackendPaths {
+            codex_home: self.codex_home.clone(),
             codex_bin: managed_codex_bin.to_path_buf(),
             pid_file: self.pid_file.clone(),
             update_pid_file: self.update_pid_file.clone(),
@@ -1446,16 +1407,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn waiting_lifecycle_command_uses_migrated_installation() {
+    async fn waiting_lifecycle_command_uses_current_konex_installation() {
         let home = TempDir::new().expect("home");
-        let state = home.path().join("app-server-daemon");
-        let legacy = home.path().join("packages/standalone/current");
-        std::fs::create_dir_all(&legacy).expect("legacy selection");
+        let state = home.path().join("konex/app-server-daemon");
+        std::fs::create_dir_all(home.path().join("packages/konex/app-server-daemon/current"))
+            .expect("Konex selection");
         let daemon = Daemon {
             caller: super::Caller::LifecycleCommand,
+            codex_home: home.path().to_path_buf(),
             socket_path: home.path().join("server.sock"),
-            pid_file: state.join(super::LEGACY_PID_FILE_NAME),
-            update_pid_file: state.join(super::LEGACY_UPDATE_PID_FILE_NAME),
+            pid_file: state.join(super::DAEMON_PID_FILE_NAME),
+            update_pid_file: state.join(super::DAEMON_UPDATE_PID_FILE_NAME),
             operation_lock_file: state.join("daemon.lock"),
             settings_file: state.join("settings.json"),
             managed_codex_bin: super::managed_codex_bin(home.path()),
@@ -1468,8 +1430,6 @@ mod tests {
                 .await
                 .is_err()
         );
-        std::fs::create_dir_all(home.path().join("packages/app-server-daemon/current"))
-            .expect("migrate selection");
         drop(lock);
         let output = stop.await.expect("stop");
         assert_eq!(
@@ -1487,6 +1447,7 @@ mod tests {
         let state = temp.path().join("missing-home").join("daemon-state");
         let daemon = Daemon {
             caller: super::Caller::LifecycleCommand,
+            codex_home: temp.path().to_path_buf(),
             socket_path: state.join("server.sock"),
             pid_file: state.join("server.pid"),
             update_pid_file: state.join("updater.pid"),
@@ -1507,12 +1468,16 @@ mod tests {
     #[tokio::test]
     async fn stop_and_fresh_start_discard_pending_thread_restore() {
         let home = TempDir::new().expect("home");
-        let state = home.path().join("app-server-daemon");
+        let state = home.path().join("konex/app-server-daemon");
+        tokio::fs::create_dir_all(state.parent().expect("state parent"))
+            .await
+            .expect("Konex state parent");
         codex_uds::prepare_private_socket_directory(&state)
             .await
             .expect("private state directory");
         let daemon = Daemon {
             caller: super::Caller::LifecycleCommand,
+            codex_home: home.path().to_path_buf(),
             socket_path: home.path().join("server.sock"),
             pid_file: state.join("server.pid"),
             update_pid_file: state.join("updater.pid"),
@@ -1553,8 +1518,8 @@ mod tests {
     #[tokio::test]
     async fn managed_local_backend_counts_as_bootstrapped_without_updater() {
         let home = TempDir::new().expect("home");
-        let standalone = home.path().join("packages/standalone");
-        let local_bin = standalone.join("local-main/bin/codex");
+        let standalone = home.path().join("packages/konex/app-server-daemon");
+        let local_bin = standalone.join("local-main/bin/konex");
         tokio::fs::create_dir_all(local_bin.parent().expect("bin parent"))
             .await
             .expect("local bin directory");
@@ -1562,17 +1527,18 @@ mod tests {
             .expect("local bin");
         std::os::unix::fs::symlink("local-main", standalone.join("current"))
             .expect("current local build");
-        let state = home.path().join("app-server-daemon");
+        let state = home.path().join("konex/app-server-daemon");
         let daemon = Daemon {
             caller: super::Caller::LifecycleCommand,
+            codex_home: home.path().to_path_buf(),
             socket_path: home
                 .path()
-                .join("app-server-control/app-server-control.sock"),
-            pid_file: state.join("app-server.pid"),
-            update_pid_file: state.join("app-server-updater.pid"),
+                .join("konex/app-server-control/app-server-control.sock"),
+            pid_file: state.join("daemon.pid"),
+            update_pid_file: state.join("daemon-updater.pid"),
             operation_lock_file: state.join("daemon.lock"),
             settings_file: state.join("settings.json"),
-            managed_codex_bin: standalone.join("current/bin/codex"),
+            managed_codex_bin: standalone.join("current/bin/konex"),
         };
         let settings = DaemonSettings::default();
         assert!(
@@ -1593,9 +1559,10 @@ mod tests {
         let temp_dir = TempDir::new().expect("temp dir");
         let daemon = Daemon {
             caller: super::Caller::LifecycleCommand,
+            codex_home: temp_dir.path().to_path_buf(),
             socket_path: temp_dir.path().join("app-server-control.sock"),
-            pid_file: temp_dir.path().join("app-server.pid"),
-            update_pid_file: temp_dir.path().join("app-server-updater.pid"),
+            pid_file: temp_dir.path().join("daemon.pid"),
+            update_pid_file: temp_dir.path().join("daemon-updater.pid"),
             operation_lock_file: temp_dir.path().join("daemon.lock"),
             settings_file: temp_dir.path().join("settings.json"),
             managed_codex_bin: temp_dir.path().join("missing-codex"),

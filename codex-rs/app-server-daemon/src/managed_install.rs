@@ -1,4 +1,4 @@
-//! Resolves both package and legacy standalone layouts and compares installed executables.
+//! Resolves Konex's isolated daemon package and compares installed executables.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -8,41 +8,36 @@ use std::time::Duration;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::anyhow;
+use codex_install_context::KONEX_DAEMON_PACKAGE_DIR;
+use codex_install_context::KONEX_STANDALONE_PACKAGE_DIR;
+use codex_install_context::current_konex_update_target;
+use codex_install_context::parse_konex_release_tag;
 use serde::Deserialize;
 use serde::Serialize;
 use tokio::fs;
 use tokio::process::Command;
 use tokio::time::timeout;
 
-/// New daemons own their packages, regardless of how the calling CLI was installed.
-/// Legacy logs identify a stopped standalone daemon only while its selection exists.
 pub(crate) fn package_root(codex_home: &Path) -> PathBuf {
-    let dedicated = codex_home.join("packages/app-server-daemon");
-    let present = |path: PathBuf| !matches!(path.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound);
-    let state = codex_home.join("app-server-daemon");
-    if present(dedicated.join("current"))
-        || present(state.join(crate::DAEMON_PID_FILE_NAME))
-        || present(state.join(crate::DAEMON_UPDATE_PID_FILE_NAME))
-    {
-        return dedicated;
-    }
-    let standalone = codex_home.join("packages/standalone");
-    if present(state.join(crate::LEGACY_PID_FILE_NAME))
-        || present(state.join(crate::LEGACY_UPDATE_PID_FILE_NAME))
-        || (present(standalone.join("current"))
-            && !present(state.join("daemon.stderr.log"))
-            && !present(state.join("daemon-updater.stderr.log"))
-            && (present(state.join("app-server.stderr.log"))
-                || present(state.join("app-server-updater.stderr.log"))))
-    {
-        return standalone;
-    }
-    dedicated
+    codex_home.join(KONEX_DAEMON_PACKAGE_DIR)
 }
 
-/// Resolve both packaged and legacy binaries without requiring a valid install.
-/// Fork packages use the `konex` entrypoint recorded in their manifest, while
-/// upstream and WinGet packages still use `codex`.
+pub(crate) fn state_root_for_package_root(package_root: &Path) -> Option<&Path> {
+    let state_root = package_root
+        .ancestors()
+        .find(|ancestor| ancestor.join(KONEX_DAEMON_PACKAGE_DIR) == package_root)?;
+    Some(if state_root.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        state_root
+    })
+}
+
+pub(crate) fn standalone_package_root(codex_home: &Path) -> PathBuf {
+    codex_home.join(KONEX_STANDALONE_PACKAGE_DIR)
+}
+
+/// Resolve Konex's packaged entrypoint without requiring a valid install.
 pub(crate) fn managed_codex_bin(codex_home: &Path) -> PathBuf {
     let root = package_root(codex_home);
     let current = root.join("current");
@@ -53,19 +48,9 @@ pub(crate) fn managed_codex_bin(codex_home: &Path) -> PathBuf {
             return packaged;
         }
     }
-    for name in names {
-        let legacy = current.join(name);
-        if legacy.is_file() {
-            return legacy;
-        }
-    }
     let default = default_managed_codex_file_name();
     let packaged = current.join("bin").join(default);
-    if cfg!(windows) || root.ends_with("app-server-daemon") {
-        packaged
-    } else {
-        current.join(default)
-    }
+    packaged
 }
 
 /// Only latest-channel stable releases may run the public latest-version updater.
@@ -83,33 +68,19 @@ pub(crate) fn is_stable_standalone_release(codex_home: &Path, codex_bin: &Path) 
     let Some(release_name) = release.file_name().and_then(|name| name.to_str()) else {
         return false;
     };
-    // GNU packages can seed the new directory; retain legacy updater eligibility.
-    if standalone.ends_with("standalone") && release_name.ends_with("-gnu") {
-        return false;
-    }
-    let targets = [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "aarch64-unknown-linux-gnu",
-        "x86_64-unknown-linux-gnu",
-        "aarch64-unknown-linux-musl",
-        "x86_64-unknown-linux-musl",
-        "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc",
-    ];
-    let Some(version) = targets
-        .iter()
-        .find_map(|target| release_name.strip_suffix(&format!("-{target}")))
-    else {
+    let Some(target) = current_konex_update_target() else {
         return false;
     };
-    let components: Vec<_> = version.split('.').collect();
-    components.len() == 3
-        && components.iter().all(|component| {
-            !component.is_empty() && component.bytes().all(|byte| byte.is_ascii_digit())
-        })
+    let Some(version) = release_name.strip_suffix(&format!("-{target}")) else {
+        return false;
+    };
+    parse_konex_release_tag(&format!("v{version}")).is_some()
         && std::fs::read_to_string(standalone.join("auto-update-version"))
             .is_ok_and(|selected| selected == release_name)
+        && codex_bin.file_name().is_some_and(|name| {
+            name.to_string_lossy()
+                .eq_ignore_ascii_case(default_managed_codex_file_name())
+        })
         && std::fs::canonicalize(codex_bin).is_ok_and(|bin| bin.starts_with(&release))
 }
 
@@ -284,16 +255,14 @@ pub(crate) fn path_digest(path: &Path) -> [u8; 32] {
 
 fn managed_codex_file_names() -> &'static [&'static str] {
     if cfg!(windows) {
-        &["konex.exe", "codex.exe"]
+        &["konex.exe"]
     } else {
-        &["konex", "codex"]
+        &["konex"]
     }
 }
 
 fn default_managed_codex_file_name() -> &'static str {
-    // Preserve the upstream fallback when no installation exists. Installed
-    // fork packages are detected by the `konex` candidate above.
-    if cfg!(windows) { "codex.exe" } else { "codex" }
+    if cfg!(windows) { "konex.exe" } else { "konex" }
 }
 
 fn parse_codex_version(output: &str) -> Result<String> {

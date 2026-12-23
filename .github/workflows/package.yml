@@ -232,6 +232,8 @@ jobs:
         run: |
           set -euo pipefail
           version="$(python3 scripts/sync_upstream_version.py --print-current)"
+          upstream_tag="$(python3 scripts/sync_upstream_version.py --print-synced-upstream-tag)"
+          upstream_commit="$(python3 scripts/sync_upstream_version.py --print-synced-upstream-commit)"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Expected a stable workspace version, got: $version"
             exit 1
@@ -239,12 +241,16 @@ jobs:
 
           notes="${RUNNER_TEMP}/release-notes.md"
           cat > "$notes" <<EOF
-          Konex packages built for upstream Codex ${version}.
+          Konex \`v${version}\` packages.
 
           - Source commit: [\`${GITHUB_SHA}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})
-          - Upstream release: [\`rust-v${version}\`](https://github.com/openai/codex/releases/tag/rust-v${version})
           - Targets: \`aarch64-apple-darwin\`, \`aarch64-unknown-linux-gnu\`, \`x86_64-pc-windows-msvc\`, \`x86_64-unknown-linux-gnu\`
           EOF
+          if [[ -n "$upstream_tag" && -n "$upstream_commit" ]]; then
+            cat >> "$notes" <<EOF
+          - Upstream source: [\`${upstream_tag}\`](https://github.com/openai/codex/commit/${upstream_commit})
+          EOF
+          fi
 
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "tag=v${version}" >> "$GITHUB_OUTPUT"
@@ -311,6 +317,16 @@ jobs:
                   raise SystemExit(f"Missing package archive: {extra_archive}")
           PY
 
+      - name: Stage and validate installer scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -m 0755 scripts/install/install.sh dist/install.sh
+          install -m 0644 scripts/install/install.ps1 dist/install.ps1
+          test -s dist/install.sh
+          test -s dist/install.ps1
+          bash -n dist/install.sh
+
       - name: Create package checksum manifest
         shell: bash
         run: |
@@ -350,39 +366,128 @@ jobs:
         run: |
           set -euo pipefail
 
-          repo_state="$(gh api graphql \
-            -f query='query($owner:String!,$repo:String!,$tag:String!,$ref:String!){repository(owner:$owner,name:$repo){ref(qualifiedName:$ref){target{oid ... on Tag {target{oid}}}} release(tagName:$tag){databaseId isDraft tagCommit{oid}}}}' \
+          ref_state="$(gh api graphql \
+            -f query='query($owner:String!,$repo:String!,$ref:String!){repository(owner:$owner,name:$repo){ref(qualifiedName:$ref){target{oid ... on Tag {target{oid}}}}}}' \
             -f owner="${GITHUB_REPOSITORY%/*}" \
             -f repo="${GITHUB_REPOSITORY#*/}" \
-            -f tag="$TAG" \
             -f ref="refs/tags/${TAG}")"
-          mapfile -t release_state < <(
-            python3 - "$repo_state" <<'PY'
+          ref_commit_sha="$(
+            python3 - "$ref_state" <<'PY'
           import json
           import sys
 
           repository = json.loads(sys.argv[1])["data"]["repository"]
-          release = repository.get("release") or {}
           ref = repository.get("ref") or {}
           ref_target = ref.get("target") or {}
-          print("true" if repository.get("release") is not None else "false")
-          print(release.get("databaseId") or "")
-          print("true" if release.get("isDraft") else "false")
           print((ref_target.get("target") or ref_target).get("oid") or "")
-          print((release.get("tagCommit") or {}).get("oid") or "")
+          PY
+          )"
+
+          if ! releases_json="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases")"; then
+            echo "::error::Could not list repository releases"
+            exit 1
+          fi
+
+          mapfile -t release_state < <(
+            python3 - "$releases_json" "$TAG" <<'PY'
+          import json
+          import sys
+
+          payload = json.loads(sys.argv[1])
+          tag = sys.argv[2]
+          releases = []
+
+          def collect(value):
+              if isinstance(value, list):
+                  for item in value:
+                      collect(item)
+              elif isinstance(value, dict):
+                  releases.append(value)
+
+          collect(payload)
+          matches = [release for release in releases if release.get("tag_name") == tag]
+          print("true" if matches else "false")
+          print(len(matches))
+          if matches:
+              release = matches[0]
+              print(release.get("id") or "")
+              print("true" if release.get("draft") is True else "false")
+              target = release.get("target_commitish")
+              print(target if isinstance(target, str) else "")
+          else:
+              print("")
+              print("false")
+              print("")
           PY
           )
           release_exists="${release_state[0]}"
-          release_id="${release_state[1]}"
-          release_is_draft="${release_state[2]}"
-          tag_commit_sha="${release_state[4]:-${release_state[3]:-}}"
+          release_count="${release_state[1]}"
+          release_id="${release_state[2]}"
+          release_is_draft="${release_state[3]}"
+          release_target_commitish="${release_state[4]}"
 
-          if [[ -n "$tag_commit_sha" && "$tag_commit_sha" != "$GITHUB_SHA" ]]; then
-            echo "::error::Tag ${TAG} already points to ${tag_commit_sha}, expected ${GITHUB_SHA}."
+          if [[ "$release_count" -gt 1 ]]; then
+            echo "::error::Multiple GitHub releases found for tag ${TAG}."
+            exit 1
+          fi
+
+          if [[ "$release_exists" == "true" && "$release_is_draft" != "true" ]]; then
+            echo "::error::Release ${TAG} is already published and immutable; bump the workspace version before publishing again."
+            exit 1
+          fi
+
+          if [[ -n "$ref_commit_sha" && "$ref_commit_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag ${TAG} already points to ${ref_commit_sha}, expected ${GITHUB_SHA}."
+            exit 1
+          fi
+
+          allow_current_draft_tag=false
+          if [[ "$release_exists" == "true" ]]; then
+            if [[ -z "$release_target_commitish" || "$release_target_commitish" != "$GITHUB_SHA" ]]; then
+              echo "::error::Existing draft ${TAG} target_commitish '${release_target_commitish}' does not match ${GITHUB_SHA}."
+              exit 1
+            fi
+            allow_current_draft_tag=true
+          fi
+
+          if ! tag_refs="$(git ls-remote --tags --refs origin 'refs/tags/v*')"; then
+            echo "::error::Could not list existing stable release tags from origin"
+            exit 1
+          fi
+
+          if ! highest_version="$(
+            printf '%s\n' "$tag_refs" |
+              python3 -c '
+          import re
+          import sys
+
+          current = tuple(int(part) for part in sys.argv[1].split("."))
+          current_tag = f"v{sys.argv[1]}"
+          allow_current_tag = sys.argv[2] == "true"
+          stable = re.compile(r"refs/tags/v([0-9]+)\.([0-9]+)\.([0-9]+)$")
+          highest = None
+          for line in sys.stdin:
+              ref = line.rstrip().split("\t")[-1]
+              match = stable.fullmatch(ref)
+              if match is None:
+                  continue
+              if allow_current_tag and ref == f"refs/tags/{current_tag}":
+                  continue
+              version = tuple(int(part) for part in match.groups())
+              if highest is None or version > highest:
+                  highest = version
+          if highest is not None:
+              print(".".join(str(part) for part in highest))
+              if highest >= current:
+                  raise SystemExit(1)
+          ' "$VERSION" "$allow_current_draft_tag"
+          )"; then
+            echo "::error::VERSION ${VERSION} must be strictly greater than existing stable tags (highest is v${highest_version:-unknown}); only an existing same-SHA draft for ${TAG} may be retried"
             exit 1
           fi
 
           if [[ "$release_exists" == "true" && "$release_is_draft" == "true" ]]; then
+            echo "Retrying existing draft ${TAG} at ${GITHUB_SHA}; recreating its draft assets."
             gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/${release_id}" >/dev/null
             release_exists=false
           fi
@@ -437,3 +542,43 @@ jobs:
             -f owner="${GITHUB_REPOSITORY%/*}" \
             -f repo="${GITHUB_REPOSITORY#*/}" \
             -f tag="$TAG"
+
+      - name: Verify published release assets
+        env:
+          TAG: ${{ steps.metadata.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t published < <(
+            gh release view "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --json assets \
+              --jq '.assets[].name'
+          )
+
+          expected=(
+            install.sh
+            install.ps1
+            konex-package_SHA256SUMS
+            konex-aarch64-apple-darwin
+            konex-aarch64-unknown-linux-gnu
+            konex-x86_64-pc-windows-msvc.exe
+            konex-x86_64-unknown-linux-gnu
+            konex-package-aarch64-apple-darwin.tar.gz
+            konex-package-aarch64-apple-darwin.tar.zst
+            konex-package-aarch64-unknown-linux-gnu.tar.gz
+            konex-package-aarch64-unknown-linux-gnu.tar.zst
+            konex-package-x86_64-pc-windows-msvc.tar.gz
+            konex-package-x86_64-pc-windows-msvc.zip
+            konex-package-x86_64-unknown-linux-gnu.tar.gz
+            konex-package-x86_64-unknown-linux-gnu.tar.zst
+          )
+
+          missing=0
+          for asset in "${expected[@]}"; do
+            if ! printf '%s\n' "${published[@]}" | grep -Fxq "$asset"; then
+              echo "::error::Published release ${TAG} is missing asset: ${asset}"
+              missing=1
+            fi
+          done
+          exit "$missing"

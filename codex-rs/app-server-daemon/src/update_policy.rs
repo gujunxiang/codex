@@ -11,12 +11,11 @@ use codex_features::Feature;
 use crate::Daemon;
 
 pub(crate) async fn allowed(daemon: &Daemon) -> Result<bool> {
-    let home = daemon
-        .settings_file
-        .parent()
-        .and_then(std::path::Path::parent)
-        .context("daemon settings path has no Codex home")?;
-    updates_allowed(home, LoaderOverrides::default()).await
+    anyhow::ensure!(
+        daemon.codex_home.is_absolute(),
+        "daemon state root must be absolute"
+    );
+    updates_allowed(&daemon.codex_home, LoaderOverrides::default()).await
 }
 
 pub(crate) async fn ensure_allowed(daemon: &Daemon) -> Result<()> {

@@ -157,6 +157,81 @@ fn updater_reexec_preserves_paths_and_recovers_deleted_working_directory() {
 
 #[cfg(unix)]
 #[test]
+fn updater_reexec_absolutizes_relative_konex_home_and_preserves_precedence() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for (konex_home, codex_home, expected_codex_home) in [
+        ("konex-home", None, ""),
+        ("konex-home", Some("codex-home"), "codex-home"),
+    ] {
+        let home = TempDir::new().expect("home");
+        let project = home.path().join("project");
+        let state = home.path().join("state");
+        let konex_home_path = home.path().join(konex_home);
+        std::fs::create_dir(&project).expect("project");
+        std::fs::create_dir(&state).expect("state");
+        std::fs::create_dir(&konex_home_path).expect("konex home");
+        let project_path = project.canonicalize().expect("project path");
+        if let Some(codex_home) = codex_home {
+            std::fs::create_dir(home.path().join(codex_home)).expect("codex home");
+        }
+        let executable = home.path().join("updater");
+        std::fs::write(
+            &executable,
+            b"#!/bin/sh\n{ pwd -P; printf '%s\\n' \"$KONEX_HOME\" \"${CODEX_HOME-}\"; } > \"$CODEX_TEST_UPDATER_OUTPUT\"\n",
+        )
+        .expect("updater shim");
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        let output = state.join("output");
+        let mut command = std::process::Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args(["--exact", "update_loop::tests::updater_reexec_child"])
+            .current_dir(&project)
+            .env("CODEX_TEST_UPDATER_EXECUTABLE", &executable)
+            .env("CODEX_TEST_UPDATER_STATE", &state)
+            .env("CODEX_TEST_UPDATER_OUTPUT", &output)
+            .env("CODEX_TEST_UPDATER_DELETE_CWD", "true")
+            .env("KONEX_HOME", format!("../{konex_home}"))
+            .env_remove("CODEX_HOME");
+        if let Some(codex_home) = codex_home {
+            command.env("CODEX_HOME", format!("../{codex_home}"));
+        }
+        let result = command.output().expect("spawn updater test");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let state = state.canonicalize().expect("state path");
+        let expected_konex_home = home
+            .path()
+            .canonicalize()
+            .expect("parent path")
+            .join(konex_home);
+        let expected_codex_home = if expected_codex_home.is_empty() {
+            String::new()
+        } else {
+            project_path
+                .join(format!("../{expected_codex_home}"))
+                .display()
+                .to_string()
+        };
+        let expected = format!(
+            "{}\n{}\n{}\n",
+            state.display(),
+            expected_konex_home.display(),
+            expected_codex_home,
+        );
+        assert_eq!(
+            std::fs::read_to_string(output).expect("updater output"),
+            expected
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn updater_reexec_child() {
     use std::os::unix::process::CommandExt;
 
@@ -194,167 +269,6 @@ struct FakeInstallerHttp {
     requested_urls: Mutex<Vec<String>>,
 }
 
-#[cfg(unix)]
-#[tokio::test]
-async fn explicit_update_migrates_running_and_stopped_installations() {
-    for (running, local) in [(false, false), (true, false), (false, true), (true, true)] {
-        let home = TempDir::new().unwrap();
-        let (legacy, release) = manual_update_daemon(&home);
-        let root = home.path().join("packages/standalone");
-        if local {
-            let package = root.join("releases/local-development");
-            std::fs::create_dir(&package).unwrap();
-            codex_utils_cargo_bin::copy_executable(
-                &legacy.managed_codex_bin,
-                &package.join("codex"),
-            )
-            .unwrap();
-            std::fs::remove_file(root.join("current")).unwrap();
-            std::os::unix::fs::symlink(&package, root.join("current")).unwrap();
-            std::fs::remove_file(root.join("auto-update-version")).unwrap();
-        }
-        let previous = root.join("current").canonicalize().unwrap();
-        let scheduled = FakeInstallerHttp::new(InstallerResponse::Success(
-        b"# CODEX_INSTALL_IF_LATEST\ntest \"$CODEX_INSTALL_DEFER_SELECTION\" = 0 && test \"$CODEX_INSTALL_DAEMON_ONLY\" = 0\n".to_vec(),
-    ));
-        super::update_once(
-            &scheduled,
-            &legacy,
-            &executable_identity(&legacy.managed_codex_bin)
-                .await
-                .unwrap(),
-            &mut test_terminate(),
-            super::UpdateTrigger::Scheduled,
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            scheduled.requested_urls(),
-            if local {
-                vec![]
-            } else {
-                vec![INSTALL_URL.to_string()]
-            }
-        );
-        assert_eq!(
-            crate::managed_install::package_root(home.path()),
-            home.path().join("packages/standalone")
-        );
-        let settings = format!(
-            r#"{{"updater":{{"autoUpdateEnabled":{running}}},"remoteControlEnabled":true}}"#
-        );
-        std::fs::write(&legacy.settings_file, &settings).unwrap();
-        let daemon_settings = legacy.load_settings().await.unwrap();
-        let old_backend = crate::backend::pid_backend(legacy.backend_paths(&daemon_settings));
-        let old_updater =
-            crate::backend::pid_update_loop_backend(legacy.backend_paths(&daemon_settings));
-        let server = if running {
-            old_backend.start().await.unwrap();
-            old_updater.start().await.unwrap();
-            Some(test_control_server(&legacy, home.path()).await)
-        } else {
-            None
-        };
-        let legacy_bin = std::fs::read(&legacy.managed_codex_bin).unwrap();
-        let dedicated = home.path().join("packages/app-server-daemon");
-        let old_installer = FakeInstallerHttp::new(InstallerResponse::Success(b"exit 99".to_vec()));
-        assert!(
-            super::migration::run(&old_installer, &legacy, super::UpdateTrigger::Manual)
-                .await
-                .unwrap_err()
-                .to_string()
-                .contains("does not support daemon migration")
-        );
-
-        let script = format!(
-            r#"# CODEX_INSTALL_DEFER_SELECTION
-set -eu
-test "$CODEX_INSTALL_DEFER_SELECTION" = 1
-test "$CODEX_INSTALL_IF_CURRENT" = 0
-test "$CODEX_INSTALL_DAEMON_ONLY" = 1
-test "$CODEX_INSTALL_IF_LATEST" = 0
-root="$CODEX_HOME/packages/app-server-daemon"
-mkdir -p "$root/releases/{release}/bin"
-printf '#!/bin/sh\nif [ "$1" = --version ]; then echo codex 1.0.0; else exit 2; fi\n' > "$root/releases/{release}/bin/codex"
-chmod +x "$root/releases/{release}/bin/codex"
-ln -sfn 'releases/{release}' "$root/.migration-current"
-printf '{release}' > "$root/auto-update-version"
-"#
-        );
-        let http = FakeInstallerHttp::new(InstallerResponse::Success(script.as_bytes().to_vec()));
-        let error = super::migration::run(&http, &legacy, super::UpdateTrigger::Manual)
-            .await
-            .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("production release does not support daemon migration")
-        );
-        assert!(!dedicated.join("current").exists());
-        assert_eq!(
-            crate::managed_install::package_root(home.path()),
-            home.path().join("packages/standalone")
-        );
-        assert_eq!(
-            (
-                old_backend.is_starting_or_running().await.unwrap(),
-                old_updater.is_starting_or_running().await.unwrap()
-            ),
-            (running, running)
-        );
-        let compatible = FakeInstallerHttp::new(InstallerResponse::Success(script.replace("else exit 2", "elif [ \"$4\" = --check-package-ownership ] || [ \"$4\" = --help ]; then exit 0; else exec sleep 30").into_bytes()));
-        let output = if running && !local {
-            super::CliUpdate(legacy.clone())
-                .run_with_http(&compatible)
-                .await
-        } else {
-            super::migration::run(&compatible, &legacy, super::UpdateTrigger::Manual).await
-        }
-        .unwrap();
-        assert_eq!(output, UpdateOutput {
-        status: UpdateStatus::Updated,
-        installed_version: Some("1.0.0".to_string()),
-        running_version: (running).then(|| "1.0.0".to_string()),
-        managed_codex_path: dedicated.join("current/bin/codex"),
-        message: "The daemon was updated and moved to its dedicated package. The legacy CLI package was left unchanged.".to_string(),
-    });
-        assert_eq!(
-            crate::managed_install::package_root(home.path()),
-            dedicated.clone()
-        );
-        assert!(!dedicated.join(".migration-current").exists());
-        assert_eq!(root.join("current").canonicalize().unwrap(), previous);
-        assert_eq!(
-            std::fs::read(&legacy.managed_codex_bin).unwrap(),
-            legacy_bin
-        );
-        assert_eq!(
-            std::fs::read_to_string(&legacy.settings_file).unwrap(),
-            settings
-        );
-        let selected = Daemon {
-            pid_file: legacy.pid_file.with_file_name(crate::DAEMON_PID_FILE_NAME),
-            update_pid_file: legacy
-                .update_pid_file
-                .with_file_name(crate::DAEMON_UPDATE_PID_FILE_NAME),
-            managed_codex_bin: dedicated.join("current/bin/codex"),
-            ..legacy.clone()
-        };
-        let new_backend = crate::backend::pid_backend(selected.backend_paths(&daemon_settings));
-        assert_eq!(new_backend.is_starting_or_running().await.unwrap(), running);
-        assert!(!old_backend.is_starting_or_running().await.unwrap());
-        assert!(!old_updater.is_starting_or_running().await.unwrap());
-        let new_updater =
-            crate::backend::pid_update_loop_backend(selected.backend_paths(&daemon_settings));
-        assert_eq!(new_updater.is_starting_or_running().await.unwrap(), running);
-        new_updater.stop().await.unwrap();
-        new_backend.stop().await.unwrap();
-        if let Some(server) = server {
-            server.abort();
-        }
-    }
-}
-
 impl FakeInstallerHttp {
     fn new(response: InstallerResponse) -> Self {
         Self {
@@ -387,7 +301,9 @@ async fn cancelling_installer_stops_children_and_releases_fallback_lock() {
     let home = tempfile::TempDir::new().expect("home");
     let ready = home.path().join("ready");
     let delayed = home.path().join("delayed");
-    let lock = home.path().join("packages/standalone/install.lock.d");
+    let lock = home
+        .path()
+        .join("packages/konex/app-server-daemon/install.lock.d");
     let script = format!(
         "mkdir -p '{lock}'\necho $$ > '{lock}/pid'\n(trap '' TERM; echo ready > '{ready}'; sleep 4; echo late > '{delayed}') &\nwait\n",
         lock = lock.display(),
@@ -413,7 +329,7 @@ async fn cancelling_installer_stops_children_and_releases_fallback_lock() {
             script.as_bytes(),
             super::InstallerMode::Update("0.150.0-test"),
             super::UpdateTrigger::Scheduled,
-            &home.path().join("packages/standalone"),
+            &home.path().join("packages/konex/app-server-daemon"),
             async { cancelled.await.ok() },
         ),
     )
@@ -432,32 +348,32 @@ fn manual_update_daemon(home: &TempDir) -> (Daemon, String) {
     let target = if cfg!(target_os = "macos") {
         format!("{}-apple-darwin", std::env::consts::ARCH)
     } else {
-        format!("{}-unknown-linux-musl", std::env::consts::ARCH)
+        format!("{}-unknown-linux-gnu", std::env::consts::ARCH)
     };
     let release = format!("1.0.0-{target}");
-    let standalone = home.path().join("packages/standalone");
-    let bin = standalone.join("releases").join(&release).join("codex");
+    let standalone = home.path().join("packages/konex/app-server-daemon");
+    let bin = standalone.join("releases").join(&release).join("bin/konex");
     std::fs::create_dir_all(bin.parent().expect("binary parent")).expect("release directory");
     codex_utils_cargo_bin::write_executable(
         &bin,
-        "#!/bin/sh\nif [ \"$1\" = '--version' ]; then echo codex 1.0.0; else exec sleep 30; fi\n",
+        "#!/bin/sh\nif [ \"$1\" = '--version' ]; then echo konex 1.0.0; else exec sleep 30; fi\n",
     )
     .expect("managed binary");
     std::os::unix::fs::symlink(format!("releases/{release}"), standalone.join("current"))
         .expect("current release");
     std::fs::write(standalone.join("auto-update-version"), &release).expect("latest marker");
-    let state = home.path().join("app-server-daemon");
-    std::fs::create_dir(&state).unwrap();
-    std::fs::write(state.join("app-server.stderr.log"), b"").unwrap();
+    let state = home.path().join("konex/app-server-daemon");
+    std::fs::create_dir_all(&state).unwrap();
     (
         Daemon {
             caller: crate::Caller::LifecycleCommand,
-            socket_path: home.path().join("app-server-control/server.sock"),
-            pid_file: state.join("app-server.pid"),
-            update_pid_file: state.join("app-server-updater.pid"),
+            codex_home: home.path().to_path_buf(),
+            socket_path: home.path().join("konex/app-server-control/server.sock"),
+            pid_file: state.join("daemon.pid"),
+            update_pid_file: state.join("daemon-updater.pid"),
             operation_lock_file: state.join("daemon.lock"),
             settings_file: state.join("settings.json"),
-            managed_codex_bin: standalone.join("current/codex"),
+            managed_codex_bin: standalone.join("current/bin/konex"),
         },
         release,
     )
@@ -608,8 +524,8 @@ async fn policy_read_error_preserves_running_updater() {
     let settings = crate::settings::DaemonSettings::default();
     let updater = crate::backend::pid_update_loop_backend(daemon.backend_paths(&settings));
     updater.start().await.unwrap();
-    // No parent directory from which to load policy.
-    daemon.settings_file = "/settings.json".into();
+    // Policy loading requires an absolute state root.
+    daemon.codex_home = "relative-home".into();
     let result = daemon.ensure_managed_updater(&settings).await;
     let running = updater.is_starting_or_running().await;
     updater.stop().await.unwrap();
@@ -626,7 +542,7 @@ async fn background_request_replaces_killed_updater_without_restarting_daemon() 
     let (daemon, _) = manual_update_daemon(&home);
     codex_utils_cargo_bin::write_executable(
         &daemon.managed_codex_bin,
-        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo codex 1.0.0; exit 0; fi\nif [ \"$3\" = --help ] || [ \"$4\" = --help ]; then exit 0; fi\nexec sleep 30\n",
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo konex 1.0.0; exit 0; fi\nif [ \"$3\" = --help ] || [ \"$4\" = --help ]; then exit 0; fi\nexec sleep 30\n",
     ).unwrap();
     let settings = daemon.load_settings().await.unwrap();
     let backend = crate::backend::pid_backend(daemon.backend_paths(&settings));
@@ -691,7 +607,9 @@ async fn background_request_advances_first_check_and_coalesces_launches() {
         async fn get(&self, url: &str) -> anyhow::Result<InstallerResponse> {
             assert_eq!(url, INSTALL_URL);
             self.0.notify_one();
-            Ok(InstallerResponse::Success(Vec::new()))
+            Ok(InstallerResponse::Success(
+                b"# KONEX_INSTALL_IF_LATEST KONEX_INSTALL_DAEMON_ONLY\nexit 0\n".to_vec(),
+            ))
         }
     }
 
@@ -868,20 +786,19 @@ async fn test_control_server(
 async fn scheduled_no_op_preserves_daemon_and_hands_off_stale_updater() {
     let home = TempDir::new().expect("home");
     let (mut daemon, release) = manual_update_daemon(&home);
-    let root = home.path().join("packages/app-server-daemon");
-    std::fs::rename(home.path().join("packages/standalone"), &root).unwrap();
+    let root = home.path().join("packages/konex/app-server-daemon");
     daemon = daemon.current_installation().unwrap();
     let stale = root
         .join("releases")
         .join(release.replace("1.0.0", "0.8.0"));
     std::fs::create_dir_all(stale.join("bin")).unwrap();
-    std::fs::copy(&daemon.managed_codex_bin, stale.join("bin/codex")).unwrap();
+    std::fs::copy(&daemon.managed_codex_bin, stale.join("bin/konex")).unwrap();
     std::fs::write(
         stale.join("codex-package.json"),
         serde_json::json!({
             "version": "0.8.0",
             "target": release.strip_prefix("1.0.0-").unwrap(),
-            "entrypoint": "bin/codex"
+            "entrypoint": "bin/konex"
         })
         .to_string(),
     )
@@ -893,7 +810,7 @@ async fn scheduled_no_op_preserves_daemon_and_hands_off_stale_updater() {
     let server = test_control_server(&daemon, home.path()).await;
     let pid_record = std::fs::read(&daemon.pid_file).expect("daemon PID record");
     let no_op = FakeInstallerHttp::new(InstallerResponse::Success(
-        b"# CODEX_INSTALL_IF_LATEST CODEX_INSTALL_DAEMON_ONLY\nexit 0\n".to_vec(),
+        b"# KONEX_INSTALL_IF_LATEST CODEX_INSTALL_IF_LATEST KONEX_INSTALL_DAEMON_ONLY CODEX_INSTALL_DAEMON_ONLY\nexit 0\n".to_vec(),
     ));
 
     let outcome = super::update_once(
@@ -933,11 +850,11 @@ async fn scheduled_resource_only_update_restarts_daemon() {
     backend.start().await.expect("start daemon");
     let server = test_control_server(&daemon, home.path()).await;
     let previous_pid_record = std::fs::read(&daemon.pid_file).expect("daemon PID record");
-    let root = home.path().join("packages/standalone");
+    let root = home.path().join("packages/konex/app-server-daemon");
     let next_release = release.replacen("1.0.0", "1.0.1", 1);
     let installer = FakeInstallerHttp::new(InstallerResponse::Success(
         format!(
-            "#!/bin/sh\n# CODEX_INSTALL_IF_LATEST\nmkdir -p '{root}/releases/{next_release}'\ncp '{root}/releases/{release}/codex' '{root}/releases/{next_release}/codex'\nln -sfn 'releases/{next_release}' '{root}/current'\nprintf '{next_release}' > '{root}/auto-update-version'\n",
+            "#!/bin/sh\n# KONEX_INSTALL_IF_LATEST CODEX_INSTALL_IF_LATEST KONEX_INSTALL_DAEMON_ONLY CODEX_INSTALL_DAEMON_ONLY\nmkdir -p '{root}/releases/{next_release}/bin'\ncp '{root}/releases/{release}/bin/konex' '{root}/releases/{next_release}/bin/konex'\nln -sfn 'releases/{next_release}' '{root}/current'\nprintf '{next_release}' > '{root}/auto-update-version'\n",
             root = root.display(),
         )
         .into_bytes(),
@@ -973,7 +890,7 @@ async fn scheduled_resource_only_update_restarts_daemon() {
 #[cfg(unix)]
 #[tokio::test]
 async fn manual_update_restarts_managed_daemon_with_automatic_updates_disabled() {
-    check_manual_update_restart("standalone").await;
+    check_manual_update_restart(/*local_package*/ false).await;
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1063,7 +980,7 @@ async fn daemon_start_and_restart_preserve_launch_features() {
                 r#"#!/bin/sh
 if [ "$1" = --version ]; then
     echo "$1" >> "$0.calls"
-    echo codex 1.0.1
+    echo konex 1.0.1
     exit
 fi
 if [ "$3" = --help ]; then exit; fi
@@ -1217,20 +1134,18 @@ async fn confirmed_feature_restart_preserves_ownership_and_skips_matching_settin
 #[cfg(unix)]
 #[tokio::test]
 async fn manual_update_restarts_local_daemon_with_automatic_updates_disabled() {
-    check_manual_update_restart("app-server-daemon").await;
+    check_manual_update_restart(/*local_package*/ true).await;
 }
 
 #[cfg(unix)]
-async fn check_manual_update_restart(package_directory: &str) {
+async fn check_manual_update_restart(local_package: bool) {
     use tokio::io::AsyncReadExt;
     use tokio::io::AsyncWriteExt;
 
-    let local_package = package_directory == "app-server-daemon";
     let home = TempDir::new().expect("home");
     let (mut daemon, mut release) = manual_update_daemon(&home);
-    let standalone = home.path().join("packages").join(package_directory);
+    let standalone = home.path().join("packages/konex/app-server-daemon");
     if local_package {
-        std::fs::rename(home.path().join("packages/standalone"), &standalone).unwrap();
         let local = format!("local-development-{release}");
         std::fs::rename(
             standalone.join("releases").join(&release),
@@ -1241,7 +1156,7 @@ async fn check_manual_update_restart(package_directory: &str) {
         std::os::unix::fs::symlink(format!("releases/{local}"), standalone.join("current"))
             .unwrap();
         std::fs::remove_file(standalone.join("auto-update-version")).unwrap();
-        daemon.managed_codex_bin = standalone.join("current/codex");
+        daemon.managed_codex_bin = standalone.join("current/bin/konex");
         release = local;
     }
     let daemon = std::sync::Arc::new(daemon);
@@ -1277,19 +1192,19 @@ async fn check_manual_update_restart(package_directory: &str) {
     let install_binary = if local_package {
         // Same binary and version, but a different package: it must still restart.
         format!(
-            "cp '{root}/releases/{release}/codex' '{root}/releases/{next}/bin/codex'",
+            "cp '{root}/releases/{release}/bin/konex' '{root}/releases/{next}/bin/konex'",
             root = standalone.display()
         )
     } else {
         format!(
-            r#"printf '#!/bin/sh\nif [ "$1" = --version ]; then echo codex 1.1.0; else exec sleep 30; fi\n' > '{root}/releases/{next}/bin/codex'"#,
+            r#"printf '#!/bin/sh\nif [ "$1" = --version ]; then echo konex 1.1.0; else exec sleep 30; fi\n' > '{root}/releases/{next}/bin/konex'"#,
             root = standalone.display()
         )
     };
     let ready = home.path().join("installer-ready");
     let proceed = home.path().join("installer-proceed");
     let script = format!(
-        "#!/bin/sh\n# CODEX_INSTALL_IF_LATEST CODEX_INSTALL_IF_CURRENT CODEX_INSTALL_DAEMON_ONLY\nif [ \"$CODEX_UPDATE_FROM_RELEASE\" = '{next}' ]; then exit 0; fi\ntest \"${guard}\" = 1 || exit 4\ntest \"$CODEX_UPDATE_FROM_RELEASE\" = '{release}' || exit 5\ntouch '{ready}'\nwhile [ ! -e '{proceed}' ]; do sleep .05; done\nmkdir -p '{root}/releases/{next}/bin'\n{install_binary}\nchmod +x '{root}/releases/{next}/bin/codex'\nln -sfn 'releases/{next}' '{root}/current'\nprintf '{next}' > '{root}/auto-update-version'\n",
+        "#!/bin/sh\n# KONEX_INSTALL_IF_LATEST KONEX_INSTALL_IF_CURRENT CODEX_INSTALL_IF_LATEST CODEX_INSTALL_IF_CURRENT KONEX_INSTALL_DAEMON_ONLY CODEX_INSTALL_DAEMON_ONLY\nif [ \"$CODEX_UPDATE_FROM_RELEASE\" = '{next}' ]; then exit 0; fi\ntest \"${guard}\" = 1 || exit 4\ntest \"$CODEX_UPDATE_FROM_RELEASE\" = '{release}' || exit 5\ntouch '{ready}'\nwhile [ ! -e '{proceed}' ]; do sleep .05; done\nmkdir -p '{root}/releases/{next}/bin'\n{install_binary}\nchmod +x '{root}/releases/{next}/bin/konex'\nln -sfn 'releases/{next}' '{root}/current'\nprintf '{next}' > '{root}/auto-update-version'\n",
         root = standalone.display(),
         ready = ready.display(),
         proceed = proceed.display(),
@@ -1340,7 +1255,7 @@ async fn check_manual_update_restart(package_directory: &str) {
     assert_eq!(output.running_version.as_deref(), Some(version));
     assert_eq!(
         output.managed_codex_path,
-        standalone.join("current/bin/codex")
+        standalone.join("current/bin/konex")
     );
     let restarted = current_pid();
     assert_ne!(restarted, before);
@@ -1362,7 +1277,7 @@ async fn check_manual_update_restart(package_directory: &str) {
         .expect("updater task")
         .expect("updater loop");
     let no_op = FakeInstallerHttp::new(InstallerResponse::Success(
-        b"#!/bin/sh\n# CODEX_INSTALL_IF_LATEST CODEX_INSTALL_DAEMON_ONLY\nexit 0\n".to_vec(),
+        b"#!/bin/sh\n# KONEX_INSTALL_IF_LATEST CODEX_INSTALL_IF_LATEST KONEX_INSTALL_DAEMON_ONLY CODEX_INSTALL_DAEMON_ONLY\nexit 0\n".to_vec(),
     ));
     let bin = daemon
         .current_managed_codex_bin()
@@ -1408,7 +1323,7 @@ Test-Installer
         &script,
         super::InstallerMode::RestoreProduction("0.150.0-x86_64-pc-windows-msvc"),
         super::UpdateTrigger::RestoreProduction("0.150.0-x86_64-pc-windows-msvc"),
-        std::path::Path::new("packages/app-server-daemon"),
+        std::path::Path::new("packages/konex/app-server-daemon"),
     )
     .await
     .expect("installer succeeds");
@@ -1422,7 +1337,7 @@ Test-Installer
         &script,
         super::InstallerMode::RestoreProduction("0.150.0-x86_64-pc-windows-msvc"),
         super::UpdateTrigger::RestoreProduction("0.150.0-x86_64-pc-windows-msvc"),
-        std::path::Path::new("packages/app-server-daemon"),
+        std::path::Path::new("packages/konex/app-server-daemon"),
     )
     .await
     .err()
@@ -1441,7 +1356,7 @@ async fn installer_failure_includes_stderr() {
         script.as_bytes(),
         super::InstallerMode::Update("0.150.0-x86_64-unknown-linux-gnu"),
         super::UpdateTrigger::Scheduled,
-        std::path::Path::new("packages/app-server-daemon"),
+        std::path::Path::new("packages/konex/app-server-daemon"),
         futures::future::pending(),
     )
     .await
@@ -1461,7 +1376,7 @@ async fn installer_failure_preserves_stderr_before_drain_timeout() {
             b"printf 'installer failed' >&2\nsleep 5 &\nexit 1\n",
             super::InstallerMode::Update("0.150.0-x86_64-unknown-linux-gnu"),
             super::UpdateTrigger::Scheduled,
-            std::path::Path::new("packages/app-server-daemon"),
+            std::path::Path::new("packages/konex/app-server-daemon"),
             futures::future::pending(),
         ),
     )
@@ -1474,30 +1389,81 @@ async fn installer_failure_preserves_stderr_before_drain_timeout() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn update_rejects_a_package_root_change_during_download() {
-    struct ChangingRoot<'a>(&'a std::path::Path);
-    impl InstallerHttp for ChangingRoot<'_> {
-        async fn get(&self, _url: &str) -> anyhow::Result<InstallerResponse> {
-            std::os::unix::fs::symlink(
-                self.0.join("packages/standalone"),
-                self.0.join("packages/app-server-daemon"),
-            )?;
-            Ok(InstallerResponse::Success(
-                b"# CODEX_INSTALL_IF_LATEST\nexit 99\n".to_vec(),
-            ))
-        }
+async fn installer_environment_overrides_inherited_controls() {
+    const CHILD: &str = "CODEX_TEST_INSTALLER_ENV_CHILD";
+    let test_name = "update_loop::tests::installer_environment_overrides_inherited_controls";
+    if std::env::var_os(CHILD).is_none() {
+        let output =
+            tokio::process::Command::new(std::env::current_exe().expect("current test binary"))
+                .args(["--exact", test_name, "--nocapture"])
+                .env(CHILD, "1")
+                .env("KONEX_RELEASE", "0.170.0")
+                .env("CODEX_RELEASE", "0.170.0")
+                .env("KONEX_INSTALL_DAEMON_ONLY", "0")
+                .env("CODEX_INSTALL_DAEMON_ONLY", "0")
+                .env("KONEX_NON_INTERACTIVE", "0")
+                .env("CODEX_NON_INTERACTIVE", "0")
+                .env("KONEX_INSTALL_IF_LATEST", "0")
+                .env("CODEX_INSTALL_IF_LATEST", "0")
+                .env("KONEX_INSTALL_IF_CURRENT", "1")
+                .env("CODEX_INSTALL_IF_CURRENT", "1")
+                .env("KONEX_UPDATE_FROM_RELEASE", "malicious")
+                .env("CODEX_UPDATE_FROM_RELEASE", "malicious")
+                .env("KONEX_INSTALL_DIR", "/malicious")
+                .env("CODEX_INSTALL_DIR", "/malicious")
+                .env("KONEX_SELF_UPDATE", "1")
+                .env("CODEX_SELF_UPDATE", "1")
+                .env("KONEX_HOME", "/malicious")
+                .env("CODEX_HOME", "/malicious")
+                .output()
+                .await
+                .expect("run isolated installer test child");
+        assert!(
+            output.status.success(),
+            "child failed:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
     }
-    let home = TempDir::new().unwrap();
-    let (daemon, _) = manual_update_daemon(&home);
-    let error = manual_update_once(
-        &ChangingRoot(home.path()),
-        &daemon,
-        &mut test_terminate(),
-        super::UpdateTrigger::Manual,
+
+    let home = TempDir::new().expect("home");
+    let root = home.path().join("packages/konex/app-server-daemon");
+    let release = "1.0.0-aarch64-unknown-linux-gnu";
+    let script = format!(
+        r#"# KONEX_INSTALL_IF_LATEST CODEX_INSTALL_IF_LATEST KONEX_INSTALL_DAEMON_ONLY CODEX_INSTALL_DAEMON_ONLY
+set -eu
+test "$KONEX_RELEASE" = latest
+test "$CODEX_RELEASE" = latest
+test "$KONEX_INSTALL_DAEMON_ONLY" = 1
+test "$CODEX_INSTALL_DAEMON_ONLY" = 1
+test "$KONEX_NON_INTERACTIVE" = 1
+test "$CODEX_NON_INTERACTIVE" = 1
+test "$KONEX_INSTALL_IF_LATEST" = 1
+test "$CODEX_INSTALL_IF_LATEST" = 1
+test "$KONEX_INSTALL_IF_CURRENT" = 0
+test "$CODEX_INSTALL_IF_CURRENT" = 0
+test "$KONEX_UPDATE_FROM_RELEASE" = '{release}'
+test "$CODEX_UPDATE_FROM_RELEASE" = '{release}'
+test "$KONEX_HOME" = '{home}'
+test "$CODEX_HOME" = '{home}'
+test -z "${{KONEX_INSTALL_DIR+x}}"
+test -z "${{CODEX_INSTALL_DIR+x}}"
+test -z "${{KONEX_SELF_UPDATE+x}}"
+test -z "${{CODEX_SELF_UPDATE+x}}"
+"#,
+        home = home.path().display(),
+    );
+    let result = super::run_installer_script(
+        script.as_bytes(),
+        super::InstallerMode::Update(release),
+        super::UpdateTrigger::Scheduled,
+        &root,
+        futures::future::pending(),
     )
     .await
-    .unwrap_err();
-    assert!(error.to_string().contains("package root changed"));
+    .expect("installer succeeds");
+    assert!(matches!(result, super::UpdateLoopControl::Continue));
 }
 
 #[cfg(unix)]
@@ -1505,9 +1471,8 @@ async fn update_rejects_a_package_root_change_during_download() {
 async fn daemon_owned_updates_require_and_request_an_isolated_installer() {
     let home = TempDir::new().unwrap();
     let (mut daemon, release) = manual_update_daemon(&home);
-    let root = home.path().join("packages/app-server-daemon");
-    std::fs::rename(home.path().join("packages/standalone"), &root).unwrap();
-    daemon.managed_codex_bin = root.join("current/codex");
+    let root = home.path().join("packages/konex/app-server-daemon");
+    daemon.managed_codex_bin = root.join("current/bin/konex");
     let old = FakeInstallerHttp::new(InstallerResponse::Success(
         b"# CODEX_INSTALL_IF_LATEST\nexit 0\n".to_vec(),
     ));
@@ -1522,24 +1487,51 @@ async fn daemon_owned_updates_require_and_request_an_isolated_installer() {
     assert!(
         error
             .to_string()
+            .contains("does not support KONEX_INSTALL_IF_LATEST guarded updates")
+    );
+    let missing_daemon = FakeInstallerHttp::new(InstallerResponse::Success(
+        b"# KONEX_INSTALL_IF_LATEST\nexit 0\n".to_vec(),
+    ));
+    let error = manual_update_once(
+        &missing_daemon,
+        &daemon,
+        &mut test_terminate(),
+        super::UpdateTrigger::Manual,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
             .contains("does not support daemon-owned packages")
     );
-    let current = FakeInstallerHttp::new(InstallerResponse::Success(
-        b"# CODEX_INSTALL_IF_LATEST\ntest \"$CODEX_INSTALL_IF_LATEST\" = 1 && test \"$CODEX_INSTALL_DAEMON_ONLY\" = 1 && test . -ef / && test -d \"$TMPDIR\"\n".to_vec(),
-    ));
+    let current_script = format!(
+        r#"# KONEX_INSTALL_IF_LATEST CODEX_INSTALL_IF_LATEST KONEX_INSTALL_DAEMON_ONLY CODEX_INSTALL_DAEMON_ONLY
+set -eu
+test "$CODEX_INSTALL_IF_LATEST" = 1
+test "$CODEX_INSTALL_DAEMON_ONLY" = 1
+test "$KONEX_HOME" = '{home}'
+test "$CODEX_HOME" = '{home}'
+test . -ef /
+test -d "$TMPDIR"
+"#,
+        home = home.path().display()
+    );
+    let current = FakeInstallerHttp::new(InstallerResponse::Success(current_script.into_bytes()));
     daemon.pid_file = daemon.pid_file.with_file_name(crate::DAEMON_PID_FILE_NAME);
     let update = super::CliUpdate(daemon.clone());
     let output = update.run_with_http(&current).await.unwrap();
     assert_eq!(output.status, UpdateStatus::NoUpdate);
     assert!(!home.path().join("packages/standalone").exists());
+    assert!(!home.path().join("packages/app-server-daemon").exists());
 
     // Reuse the stopped daemon to verify explicit unpinning with either preference.
     let marker = root.join("auto-update-version");
     let no_op = FakeInstallerHttp::new(InstallerResponse::Success(
-        b"# CODEX_INSTALL_IF_CURRENT CODEX_INSTALL_DAEMON_ONLY\nexit 0\n".to_vec(),
+        b"# KONEX_INSTALL_IF_CURRENT CODEX_INSTALL_IF_CURRENT KONEX_INSTALL_DAEMON_ONLY CODEX_INSTALL_DAEMON_ONLY\nexit 0\n".to_vec(),
     ));
     let script = format!(
-        r#"# CODEX_INSTALL_IF_CURRENT CODEX_INSTALL_DAEMON_ONLY
+        r#"# KONEX_INSTALL_IF_CURRENT CODEX_INSTALL_IF_CURRENT KONEX_INSTALL_DAEMON_ONLY CODEX_INSTALL_DAEMON_ONLY
 set -eu
 test "$CODEX_INSTALL_IF_CURRENT" = 1
 test "$CODEX_INSTALL_IF_LATEST" = 0

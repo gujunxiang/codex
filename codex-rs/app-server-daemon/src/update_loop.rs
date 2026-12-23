@@ -43,8 +43,6 @@ use crate::settings::UpdaterSettings;
 
 #[path = "manual_update.rs"]
 mod manual_update;
-#[path = "migration.rs"]
-mod migration;
 
 /// A managed stable installation eligible for an update alongside the CLI.
 pub struct CliUpdate(Daemon);
@@ -103,9 +101,6 @@ impl CliUpdate {
 
     async fn run_with_http(&self, http: &impl InstallerHttp) -> Result<crate::UpdateOutput> {
         let daemon = &self.0;
-        if daemon.pid_file.ends_with(crate::LEGACY_PID_FILE_NAME) {
-            return migration::run(http, daemon, UpdateTrigger::Cli).await;
-        }
         // The manual update socket can restore pins. Run the same installer locally.
         {
             let _lock = daemon.acquire_operation_lock().await?;
@@ -121,20 +116,8 @@ impl CliUpdate {
 
 pub(crate) async fn request_manual_update(
     daemon: &Daemon,
-    http_client_factory: HttpClientFactory,
+    _http_client_factory: HttpClientFactory,
 ) -> Result<crate::UpdateOutput> {
-    if daemon
-        .pid_file
-        .file_name()
-        .is_some_and(|name| name == crate::LEGACY_PID_FILE_NAME)
-        && manual_update::supported(daemon)?
-    {
-        let http = RouteAwareClientPool::new_without_request_logging(
-            http_client_factory,
-            ClientRouteClass::Other,
-        );
-        return migration::run(&http, daemon, UpdateTrigger::Manual).await;
-    }
     manual_update::request(daemon).await
 }
 
@@ -226,9 +209,9 @@ const RESTART_RETRY_INTERVAL: Duration = Duration::from_millis(50);
 const INSTALLER_STDERR_TAIL_BYTES: usize = 2 * 1024;
 const INSTALLER_STDERR_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 #[cfg(unix)]
-const INSTALL_URL: &str = "https://chatgpt.com/codex/install.sh";
+const INSTALL_URL: &str = codex_install_context::KONEX_INSTALLER_URL_UNIX;
 #[cfg(windows)]
-const INSTALL_URL: &str = "https://chatgpt.com/codex/install.ps1";
+const INSTALL_URL: &str = codex_install_context::KONEX_INSTALLER_URL_WINDOWS;
 
 pub(crate) async fn run(
     http_client_factory: HttpClientFactory,
@@ -281,6 +264,10 @@ async fn run_with_http(
     #[cfg(windows)]
     let _installer_job = crate::backend::windows::updater_job()?;
     let socket_path = daemon.manual_update_socket_path();
+    #[cfg(unix)]
+    if let Some(grandparent) = socket_path.parent().and_then(Path::parent) {
+        tokio::fs::create_dir_all(grandparent).await?;
+    }
     codex_uds::prepare_private_socket_directory(
         socket_path
             .parent()
@@ -553,10 +540,8 @@ async fn update_once(
         return Ok((UpdateLoopControl::Continue, None));
     }
     let (package_root, _, previous_release) = selected_release(daemon)?;
-    let codex_home = package_root
-        .parent()
-        .and_then(Path::parent)
-        .context("daemon package root has no Codex home")?;
+    let codex_home = crate::managed_install::state_root_for_package_root(&package_root)
+        .context("daemon package root has no Konex state root")?;
     let (installer_mode, installer_guard) =
         if let UpdateTrigger::RestoreProduction(expected) = trigger {
             anyhow::ensure!(
@@ -565,12 +550,12 @@ async fn update_once(
             );
             (
                 InstallerMode::RestoreProduction(&previous_release),
-                "CODEX_INSTALL_IF_CURRENT",
+                "KONEX_INSTALL_IF_CURRENT",
             )
         } else {
             (
                 InstallerMode::Update(&previous_release),
-                "CODEX_INSTALL_IF_LATEST",
+                "KONEX_INSTALL_IF_LATEST",
             )
         };
     let started = std::time::Instant::now();
@@ -588,8 +573,8 @@ async fn update_once(
     if package_root.ends_with("app-server-daemon") {
         anyhow::ensure!(
             script
-                .windows(b"CODEX_INSTALL_DAEMON_ONLY".len())
-                .any(|window| window == b"CODEX_INSTALL_DAEMON_ONLY"),
+                .windows(b"KONEX_INSTALL_DAEMON_ONLY".len())
+                .any(|window| window == b"KONEX_INSTALL_DAEMON_ONLY"),
             "installer does not support daemon-owned packages"
         );
     }
@@ -744,12 +729,7 @@ fn release_selection_unstable(daemon: &Daemon, trigger: UpdateTrigger<'_>) -> Re
 }
 
 fn selected_release(daemon: &Daemon) -> Result<(std::path::PathBuf, std::path::PathBuf, String)> {
-    let home = daemon
-        .settings_file
-        .parent()
-        .and_then(Path::parent)
-        .context("daemon settings path has no Codex home")?;
-    let root = crate::managed_install::package_root(home);
+    let root = crate::managed_install::package_root(&daemon.codex_home);
     let release = std::fs::canonicalize(root.join("current"))?;
     let name = release
         .file_name()
@@ -782,7 +762,6 @@ pub(crate) fn reexec_managed_updater(managed_codex_bin: &Path, state_dir: &Path)
 enum InstallerMode<'a> {
     Update(&'a str),
     RestoreProduction(&'a str),
-    Migration,
 }
 
 async fn run_installer_script(
@@ -812,12 +791,11 @@ async fn run_installer_script(
             .kill_on_drop(true);
         command
     };
-    let (latest_guard, current_guard, previous_release, defer_selection) = match mode {
-        InstallerMode::Update(release) => ("1", "0", release, "0"),
-        InstallerMode::RestoreProduction(release) => ("0", "1", release, "0"),
-        InstallerMode::Migration => ("0", "0", "", "1"),
+    let (latest_guard, current_guard, previous_release) = match mode {
+        InstallerMode::Update(release) => ("1", "0", release),
+        InstallerMode::RestoreProduction(release) => ("0", "1", release),
     };
-    // Isolate codex update from the project without changing other installers’ relative paths.
+    // Isolate Konex updates from the project without changing other installers’ relative paths.
     let installer_dir;
     if trigger == UpdateTrigger::Cli {
         installer_dir = tempfile::tempdir()?;
@@ -831,38 +809,47 @@ async fn run_installer_script(
             .current_dir("/")
             .env("TMPDIR", std::path::absolute(installer_dir.path())?);
     }
+    let state_root = crate::managed_install::state_root_for_package_root(package_root)
+        .context("package root has no Konex state root")?;
+    let daemon_only = if package_root.ends_with("app-server-daemon") {
+        "1"
+    } else {
+        "0"
+    };
+    command
+        .env_remove("KONEX_INSTALL_DIR")
+        .env_remove("CODEX_INSTALL_DIR")
+        .env_remove("KONEX_SELF_UPDATE")
+        .env_remove("CODEX_SELF_UPDATE")
+        .env("KONEX_HOME", state_root)
+        .env("CODEX_HOME", state_root);
+    for (name, value) in [
+        ("KONEX_RELEASE", "latest"),
+        ("CODEX_RELEASE", "latest"),
+        ("KONEX_INSTALL_DAEMON_ONLY", daemon_only),
+        ("CODEX_INSTALL_DAEMON_ONLY", daemon_only),
+        ("KONEX_NON_INTERACTIVE", "1"),
+        ("CODEX_NON_INTERACTIVE", "1"),
+        ("KONEX_INSTALL_IF_LATEST", latest_guard),
+        ("CODEX_INSTALL_IF_LATEST", latest_guard),
+        ("KONEX_INSTALL_IF_CURRENT", current_guard),
+        ("CODEX_INSTALL_IF_CURRENT", current_guard),
+        ("KONEX_UPDATE_FROM_RELEASE", previous_release),
+        ("CODEX_UPDATE_FROM_RELEASE", previous_release),
+    ] {
+        command.env(name, value);
+    }
     let mut child = command
-        .env(
-            "CODEX_HOME",
-            package_root
-                .parent()
-                .and_then(Path::parent)
-                .context("package root has no Codex home")?,
-        )
-        .env("CODEX_INSTALL_DEFER_SELECTION", defer_selection)
-        .env(
-            "CODEX_INSTALL_DAEMON_ONLY",
-            if package_root.ends_with("app-server-daemon") {
-                "1"
-            } else {
-                "0"
-            },
-        )
-        .env("CODEX_RELEASE", "latest")
-        .env("CODEX_NON_INTERACTIVE", "1")
-        .env("CODEX_INSTALL_IF_LATEST", latest_guard)
-        .env("CODEX_INSTALL_IF_CURRENT", current_guard)
-        .env("CODEX_UPDATE_FROM_RELEASE", previous_release)
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .context("failed to invoke standalone Codex updater")?;
+        .context("failed to invoke standalone Konex updater")?;
     let mut stderr = child
         .stderr
         .take()
-        .context("standalone Codex updater stderr was unavailable")?;
+        .context("standalone Konex updater stderr was unavailable")?;
     let stderr_tail = Arc::new(Mutex::new(VecDeque::with_capacity(
         INSTALLER_STDERR_TAIL_BYTES,
     )));
@@ -899,7 +886,7 @@ async fn run_installer_script(
     let mut stdin = child
         .stdin
         .take()
-        .context("standalone Codex updater stdin was unavailable")?;
+        .context("standalone Konex updater stdin was unavailable")?;
     #[cfg(unix)]
     let mut terminate = std::pin::pin!(terminate);
     #[cfg(unix)]
@@ -918,7 +905,7 @@ async fn run_installer_script(
     }
     if let Some(Err(err)) = write_result {
         stderr_task.abort();
-        return Err(err).context("failed to pass standalone Codex updater to shell");
+        return Err(err).context("failed to pass standalone Konex updater to shell");
     }
     #[cfg(unix)]
     let status = tokio::select! {
@@ -934,7 +921,7 @@ async fn run_installer_script(
         Ok(status) => status,
         Err(err) => {
             stderr_task.abort();
-            return Err(err).context("failed to wait for standalone Codex updater");
+            return Err(err).context("failed to wait for standalone Konex updater");
         }
     };
 
@@ -951,9 +938,9 @@ async fn run_installer_script(
         let detail = String::from_utf8_lossy(&bytes);
         let detail = detail.trim();
         if detail.is_empty() {
-            anyhow::bail!("standalone Codex updater exited with status {status}")
+            anyhow::bail!("standalone Konex updater exited with status {status}")
         }
-        anyhow::bail!("standalone Codex updater exited with status {status}:\n{detail}")
+        anyhow::bail!("standalone Konex updater exited with status {status}:\n{detail}")
     }
 }
 
@@ -982,7 +969,7 @@ async fn fetch_installer_script(http: &impl InstallerHttp) -> Result<Vec<u8>> {
     match http.get(INSTALL_URL).await? {
         InstallerResponse::Success(body) => Ok(body),
         InstallerResponse::Unsuccessful { status } => {
-            anyhow::bail!("standalone Codex updater request failed with status {status}")
+            anyhow::bail!("standalone Konex updater request failed with status {status}")
         }
     }
 }
@@ -1009,7 +996,7 @@ impl InstallerHttp for RouteAwareClientPool {
         let response = RouteAwareClientPool::get(self, url)
             .send()
             .await
-            .context("failed to fetch standalone Codex updater")?;
+            .context("failed to fetch standalone Konex updater")?;
         if !response.status().is_success() {
             return Ok(InstallerResponse::Unsuccessful {
                 status: response.status().as_u16(),
@@ -1018,7 +1005,7 @@ impl InstallerHttp for RouteAwareClientPool {
         let body = response
             .bytes()
             .await
-            .context("failed to read standalone Codex updater")?
+            .context("failed to read standalone Konex updater")?
             .to_vec();
         Ok(InstallerResponse::Success(body))
     }

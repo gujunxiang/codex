@@ -64,6 +64,7 @@ use codex_exec_server::EnvironmentManager;
 use codex_exec_server::ExecServerRuntimeOptions;
 use codex_features::Feature;
 use codex_feedback::CodexFeedback;
+use codex_install_context::konex_daemon_settings_path;
 use codex_protocol::protocol::SessionSource;
 use codex_rollout::state_db as rollout_state_db;
 use codex_state::log_db;
@@ -1051,12 +1052,8 @@ pub async fn run_main_with_transport_options(
     });
 
     let recovery_file = daemon_recovery_file_path(&config.codex_home);
-    let daemon_settings_file = managed_daemon.then(|| {
-        config
-            .codex_home
-            .as_path()
-            .join("app-server-daemon/settings.json")
-    });
+    let daemon_settings_file =
+        managed_daemon.then(|| konex_daemon_settings_path(config.codex_home.as_path()));
     let processor_handle = tokio::spawn({
         let auth_manager = Arc::clone(&auth_manager);
         let initialize_notification_sender = outgoing_message_sender.clone();

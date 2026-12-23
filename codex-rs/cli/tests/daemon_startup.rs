@@ -162,7 +162,8 @@ async fn elevated_local_tui_uses_embedded_without_starting_daemon() -> Result<()
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    ensure!(!home.path().join("app-server-daemon").exists());
+    ensure!(!home.path().join("konex/app-server-daemon").exists());
+    ensure!(!home.path().join("konex/app-server-control").exists());
     Ok(())
 }
 
@@ -384,9 +385,12 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
         // A selected package with a stopped daemon avoids installing a release.
         let managed = home
             .path()
-            .join("packages/app-server-daemon/current/bin")
-            .join(if cfg!(windows) { "codex.exe" } else { "codex" });
-        fs::create_dir_all(home.path().join("packages/app-server-daemon/current/bin"))?;
+            .join("packages/konex/app-server-daemon/current/bin")
+            .join(if cfg!(windows) { "konex.exe" } else { "konex" });
+        fs::create_dir_all(
+            home.path()
+                .join("packages/konex/app-server-daemon/current/bin"),
+        )?;
         // Hard links change the executable's ctime and invalidate Rosetta's translation cache.
         #[cfg(unix)]
         std::os::unix::fs::symlink(&codex, &managed)?;
@@ -394,10 +398,13 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
         fs::hard_link(&codex, &managed)
             .or_else(|_| codex_utils_cargo_bin::copy_executable(&codex, &managed))?;
         if command != "restrictive-job" {
-            codex_uds::prepare_private_socket_directory(&home.path().join("app-server-daemon"))
-                .await?;
+            fs::create_dir_all(home.path().join("konex"))?;
+            codex_uds::prepare_private_socket_directory(
+                &home.path().join("konex/app-server-daemon"),
+            )
+            .await?;
             fs::write(
-                home.path().join("app-server-daemon/settings.json"),
+                home.path().join("konex/app-server-daemon/settings.json"),
                 if persisted {
                     r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false},"featureOverrides":{"api_key_model_discovery":true}}"#
                 } else {
@@ -406,7 +413,7 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
             )?;
         }
     }
-    let pid_file = home.path().join("app-server-daemon/daemon.pid");
+    let pid_file = home.path().join("konex/app-server-daemon/daemon.pid");
     let result = async {
         let mut existing_daemon = if matches!(command, "bedrock-running" | "discovered" | "agents-no-daemon")
             || command == "oss-custom-cli"
@@ -711,7 +718,7 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
                     }
                     if disabling && *ready == "Backgroundserverhasincompatiblefeaturesettings" {
                         existing_daemon = Some(fs::read(&pid_file)?);
-                        let settings: serde_json::Value = serde_json::from_slice(&fs::read(home.path().join("app-server-daemon/settings.json"))?)?;
+                        let settings: serde_json::Value = serde_json::from_slice(&fs::read(home.path().join("konex/app-server-daemon/settings.json"))?)?;
                         if persisted {
                             ensure!(settings["featureOverrides"]["api_key_model_discovery"] == true);
                         } else {
@@ -781,7 +788,7 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
                             ensure!(text.contains("Server:Localbackgroundserver") == restart);
                             if restart {
                                 let settings: serde_json::Value = serde_json::from_slice(
-                                    &fs::read(home.path().join("app-server-daemon/settings.json"))?
+                                    &fs::read(home.path().join("konex/app-server-daemon/settings.json"))?
                                 )?;
                                 let flag = if disabling && !persisted {
                                     "auth_elicitation"
@@ -793,7 +800,7 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
                         }
                     } else if command == "start" {
                         ensure!(text.contains("Server:Localbackgroundserver"));
-                        ensure!(home.path().join("app-server-daemon/daemon.pid").exists());
+                        ensure!(home.path().join("konex/app-server-daemon/daemon.pid").exists());
                     } else if command == "restore" {
                         use base64::{Engine, engine::general_purpose::STANDARD};
                         use sha2::Digest;
@@ -838,8 +845,9 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
                     } else if let Some(existing_daemon) = &existing_daemon {
                         ensure!(fs::read(&pid_file)? == *existing_daemon);
                     } else if elevated_launch {
-                        ensure!(!home.path().join("app-server-daemon").exists());
-                        ensure!(!home.path().join("packages/app-server-daemon").exists());
+                        ensure!(!home.path().join("konex/app-server-daemon").exists());
+                        ensure!(!home.path().join("konex/app-server-control").exists());
+                        ensure!(!home.path().join("packages/konex").exists());
                     } else if bedrock_onboarding {
                         ensure!(pid_file.exists() != elevated);
                     } else if command == "restrictive-job" {

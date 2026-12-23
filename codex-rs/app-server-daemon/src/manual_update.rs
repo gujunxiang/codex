@@ -82,7 +82,8 @@ pub(crate) async fn request(daemon: &Daemon) -> Result<UpdateOutput> {
                             paths.codex_bin,
                             paths.update_pid_file,
                             restore_release,
-                        );
+                        )
+                        .with_codex_home(paths.codex_home);
                         worker.start().await?;
                         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
                         loop {

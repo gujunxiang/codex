@@ -5,6 +5,9 @@ use crate::outgoing_message::QueuedOutgoingMessage;
 use codex_app_server_protocol::JSONRPCErrorError;
 use codex_app_server_protocol::JSONRPCMessage;
 use codex_app_server_protocol::RequestId;
+use codex_install_context::KONEX_DAEMON_RECOVERY_FILE_NAME;
+use codex_install_context::konex_app_server_control_dir;
+use codex_install_context::konex_daemon_state_dir;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_home_dir::find_codex_home;
 use std::net::SocketAddr;
@@ -53,30 +56,22 @@ pub use websocket::start_websocket_acceptor;
 const INTERNAL_ERROR_CODE: i64 = -32603;
 const OVERLOADED_ERROR_CODE: i64 = -32001;
 
-const APP_SERVER_CONTROL_SOCKET_DIR_NAME: &str = "app-server-control";
 const APP_SERVER_CONTROL_SOCKET_FILE_NAME: &str = "app-server-control.sock";
 const APP_SERVER_STARTUP_LOCK_FILE_NAME: &str = "app-server-startup.lock";
-const DAEMON_RECOVERY_FILE_NAME: &str = "loaded-threads.json";
 
 pub fn daemon_recovery_file_path(codex_home: &Path) -> PathBuf {
-    codex_home
-        .join("app-server-daemon")
-        .join(DAEMON_RECOVERY_FILE_NAME)
+    konex_daemon_state_dir(codex_home).join(KONEX_DAEMON_RECOVERY_FILE_NAME)
 }
 
 pub fn app_server_control_socket_path(codex_home: &Path) -> std::io::Result<AbsolutePathBuf> {
     AbsolutePathBuf::from_absolute_path(
-        codex_home
-            .join(APP_SERVER_CONTROL_SOCKET_DIR_NAME)
-            .join(APP_SERVER_CONTROL_SOCKET_FILE_NAME),
+        konex_app_server_control_dir(codex_home).join(APP_SERVER_CONTROL_SOCKET_FILE_NAME),
     )
 }
 
 pub fn app_server_startup_lock_path(codex_home: &Path) -> std::io::Result<AbsolutePathBuf> {
     AbsolutePathBuf::from_absolute_path(
-        codex_home
-            .join(APP_SERVER_CONTROL_SOCKET_DIR_NAME)
-            .join(APP_SERVER_STARTUP_LOCK_FILE_NAME),
+        konex_app_server_control_dir(codex_home).join(APP_SERVER_STARTUP_LOCK_FILE_NAME),
     )
 }
 

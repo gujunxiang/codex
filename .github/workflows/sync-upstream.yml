@@ -2,8 +2,10 @@ name: sync-upstream
 
 # Track the latest stable openai/codex release, merge its rust-vX.Y.Z tag into
 # a branch, align the workspace version, let CI validate it, then merge and
-# package. Upstream main stays at 0.0.0, so merging main cannot provide a
-# usable release version.
+# package. Upstream main stays at 0.0.0, and Konex versions advance
+# independently, so the imported upstream tag and commit are recorded separately.
+# Merge-commit PRs and explicit ancestry anchors preserve upstream history even
+# when older imports were originally created by squash merges.
 on:
   schedule:
     # UTC 02:00 = 10:00 Asia/Shanghai.
@@ -21,7 +23,7 @@ on:
         default: false
         type: boolean
       force:
-        description: "Re-run the sync even when the workspace already matches the target version"
+        description: "Re-run the sync even when the target upstream tag and commit were already imported"
         required: false
         default: false
         type: boolean
@@ -83,30 +85,84 @@ jobs:
           fi
 
           current="$(python3 scripts/sync_upstream_version.py --print-current)"
+          synced_tag="$(python3 scripts/sync_upstream_version.py --print-synced-upstream-tag)"
+          synced_commit="$(python3 scripts/sync_upstream_version.py --print-synced-upstream-commit)"
+
+          if [[ -n "$synced_tag" || -n "$synced_commit" ]]; then
+            if [[ -z "$synced_tag" || -z "$synced_commit" ]]; then
+              echo "::error::Incomplete upstream sync metadata: tag='${synced_tag}', commit='${synced_commit}'"
+              exit 1
+            fi
+            if [[ ! "$synced_tag" =~ ^rust-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid recorded upstream tag: $synced_tag"
+              exit 1
+            fi
+            if [[ ! "$synced_commit" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Invalid recorded upstream commit: $synced_commit"
+              exit 1
+            fi
+          fi
+
+          git remote add upstream https://github.com/openai/codex.git \
+            || git remote set-url upstream https://github.com/openai/codex.git
+          if ! git fetch --no-tags upstream \
+            "+refs/tags/rust-v${target}:refs/tags/rust-v${target}"; then
+            echo "::error::Could not fetch upstream release tag rust-v${target}"
+            exit 1
+          fi
+          upstream_commit="$(git rev-parse "rust-v${target}^{commit}")"
+
+          previous_tag=""
+          previous_commit=""
+          if [[ -n "$synced_tag" ]]; then
+            previous_tag="$synced_tag"
+            if [[ "$synced_tag" == "rust-v${target}" ]]; then
+              previous_commit="$upstream_commit"
+            else
+              if ! git fetch --no-tags upstream \
+                "+refs/tags/${synced_tag}:refs/tags/${synced_tag}"; then
+                echo "::error::Could not fetch previously imported upstream tag ${synced_tag}; refusing to risk an incomplete ancestry chain"
+                exit 1
+              fi
+              previous_commit="$(git rev-parse "${synced_tag}^{commit}")"
+            fi
+            if [[ "$previous_commit" != "$synced_commit" ]]; then
+              echo "::error::Recorded upstream ${synced_tag} commit ${synced_commit} does not match fetched commit ${previous_commit}"
+              exit 1
+            fi
+            if [[ "$previous_commit" != "$upstream_commit" ]] \
+              && ! git merge-base --is-ancestor "$previous_commit" "$upstream_commit"; then
+              echo "::error::Target upstream rust-v${target}@${upstream_commit} does not contain previously imported ${synced_tag}@${synced_commit}"
+              exit 1
+            fi
+          else
+            echo "No previously imported upstream tag recorded; this is the first tracked sync."
+          fi
+
           echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "previous_tag=$previous_tag" >> "$GITHUB_OUTPUT"
+          echo "previous_commit=$previous_commit" >> "$GITHUB_OUTPUT"
           echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "upstream_commit=$upstream_commit" >> "$GITHUB_OUTPUT"
 
-          if [[ "$current" == "$target" && "$FORCE" == "true" ]]; then
+          if [[ "$FORCE" == "true" ]]; then
+            next_version="$(python3 scripts/sync_upstream_version.py --next-version "$target")"
+            echo "next=$next_version" >> "$GITHUB_OUTPUT"
             echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "Forcing a re-sync of upstream ${target}."
+            echo "Forcing a re-sync of upstream rust-v${target}@${upstream_commit}."
             exit 0
           fi
 
-          if ! python3 - "$current" "$target" <<'PY'
-          import sys
-
-          current = tuple(int(part) for part in sys.argv[1].split("."))
-          target = tuple(int(part) for part in sys.argv[2].split("."))
-          sys.exit(0 if current < target else 1)
-          PY
-          then
+          if [[ "$synced_tag" == "rust-v${target}" && "$synced_commit" == "$upstream_commit" ]]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Workspace version ${current} is already at or ahead of upstream ${target}; nothing to sync."
+            echo "Upstream rust-v${target}@${upstream_commit} is already imported; nothing to sync."
             exit 0
           fi
 
+          next_version="$(python3 scripts/sync_upstream_version.py --next-version "$target")"
+          echo "next=$next_version" >> "$GITHUB_OUTPUT"
           echo "changed=true" >> "$GITHUB_OUTPUT"
-          echo "Workspace version ${current} will be synced to upstream ${target}."
+          echo "Upstream rust-v${target}@${upstream_commit} will be imported as Konex v${next_version}."
 
       - name: Check for an existing sync PR
         id: existing
@@ -130,25 +186,62 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Merge upstream release tag
+      - name: Anchor previous upstream and merge release tag
         id: merge
         if: steps.resolve.outputs.changed == 'true' && steps.existing.outputs.skip != 'true'
         shell: bash
         env:
           TARGET: ${{ steps.resolve.outputs.target }}
+          PREVIOUS_TAG: ${{ steps.resolve.outputs.previous_tag }}
+          PREVIOUS_COMMIT: ${{ steps.resolve.outputs.previous_commit }}
+          UPSTREAM_COMMIT: ${{ steps.resolve.outputs.upstream_commit }}
         run: |
           set -euo pipefail
-
-          git remote add upstream https://github.com/openai/codex.git \
-            || git remote set-url upstream https://github.com/openai/codex.git
-          git fetch --no-tags upstream \
-            "+refs/tags/rust-v${TARGET}:refs/tags/rust-v${TARGET}"
 
           branch="sync/upstream-v${TARGET}-${GITHUB_RUN_ID}"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
           git switch -c "$branch"
 
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            previous_version="$(
+              git show "${PREVIOUS_COMMIT}:codex-rs/Cargo.toml" |
+                python3 -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["workspace"]["package"]["version"])'
+            )"
+            if [[ ! "$previous_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Previously imported upstream ${PREVIOUS_TAG} has invalid workspace version: ${previous_version}"
+              exit 1
+            fi
+            # Temporarily align Cargo.toml/Cargo.lock to the previous upstream
+            # baseline so the next upstream tag merges without version churn.
+            # Upstream metadata is updated only after the merge succeeds.
+            python3 scripts/sync_upstream_version.py --normalize-to "$previous_version"
+            git add codex-rs/Cargo.toml codex-rs/Cargo.lock
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: normalize version before upstream rust-v${TARGET}"
+              echo "Normalized workspace version to previous upstream ${previous_version} before merging."
+            fi
+
+            if git merge-base --is-ancestor "$PREVIOUS_COMMIT" HEAD; then
+              anchor="already-present"
+              echo "Previously imported upstream ${PREVIOUS_TAG} is already an ancestor."
+            else
+              git merge -s ours --allow-unrelated-histories --no-edit \
+                -m "chore: anchor upstream ${PREVIOUS_TAG}" \
+                "$PREVIOUS_COMMIT"
+              anchor="created"
+              echo "Created an ancestry anchor for previously imported upstream ${PREVIOUS_TAG}."
+            fi
+          else
+            anchor="skipped-no-previous"
+            echo "Skipping the ancestry anchor because no previous upstream release is recorded."
+          fi
+          echo "anchor=$anchor" >> "$GITHUB_OUTPUT"
+
           if git merge --no-edit "rust-v${TARGET}"; then
+            if ! git merge-base --is-ancestor "$UPSTREAM_COMMIT" HEAD; then
+              echo "::error::Merged branch does not contain upstream rust-v${TARGET}@${UPSTREAM_COMMIT}"
+              exit 1
+            fi
             echo "conflict=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -192,10 +285,19 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ steps.resolve.outputs.target }}
+          NEXT_VERSION: ${{ steps.resolve.outputs.next }}
+          UPSTREAM_COMMIT: ${{ steps.resolve.outputs.upstream_commit }}
         run: |
           set -euo pipefail
-          python3 scripts/sync_upstream_version.py --version "$TARGET"
-          python3 scripts/sync_upstream_version.py --version "$TARGET" --check
+          python3 scripts/sync_upstream_version.py \
+            --version "$NEXT_VERSION" \
+            --upstream-tag "rust-v${TARGET}" \
+            --upstream-commit "$UPSTREAM_COMMIT"
+          python3 scripts/sync_upstream_version.py \
+            --version "$NEXT_VERSION" \
+            --upstream-tag "rust-v${TARGET}" \
+            --upstream-commit "$UPSTREAM_COMMIT" \
+            --check
           git diff --check
 
       - name: Validate Cargo manifests
@@ -243,11 +345,19 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ steps.resolve.outputs.target }}
+          PREVIOUS_TAG: ${{ steps.resolve.outputs.previous_tag }}
+          PREVIOUS_COMMIT: ${{ steps.resolve.outputs.previous_commit }}
+          NEXT_VERSION: ${{ steps.resolve.outputs.next }}
+          UPSTREAM_COMMIT: ${{ steps.resolve.outputs.upstream_commit }}
+          ANCHOR: ${{ steps.merge.outputs.anchor }}
         run: |
           {
             echo "### Upstream sync dry run: v${TARGET}"
             echo ""
-            echo "Merged \`rust-v${TARGET}\` and aligned the workspace version locally."
+            echo "Merged \`rust-v${TARGET}\` (\`${UPSTREAM_COMMIT}\`) and aligned the workspace version to \`v${NEXT_VERSION}\` locally."
+            echo ""
+            echo "- Previous upstream: \`${PREVIOUS_TAG:-none}\` (\`${PREVIOUS_COMMIT:-none}\`)"
+            echo "- Ancestry anchor: \`${ANCHOR}\`"
             echo ""
             echo "Changed files:"
             echo '```'
@@ -261,13 +371,18 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ steps.resolve.outputs.target }}
+          NEXT_VERSION: ${{ steps.resolve.outputs.next }}
+          UPSTREAM_COMMIT: ${{ steps.resolve.outputs.upstream_commit }}
         run: |
           set -euo pipefail
           git add codex-rs/Cargo.toml codex-rs/Cargo.lock
           if git diff --cached --quiet; then
             echo "No version-file changes to commit."
           else
-            git commit -m "chore: align workspace version to v${TARGET}"
+            git commit \
+              -m "chore: align workspace version to v${NEXT_VERSION}" \
+              -m "Upstream-Tag: rust-v${TARGET}" \
+              -m "Upstream-Commit: ${UPSTREAM_COMMIT}"
           fi
           if git diff --quiet main...HEAD; then
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
@@ -289,6 +404,11 @@ jobs:
         env:
           TARGET: ${{ steps.resolve.outputs.target }}
           CURRENT: ${{ steps.resolve.outputs.current }}
+          PREVIOUS_TAG: ${{ steps.resolve.outputs.previous_tag }}
+          PREVIOUS_COMMIT: ${{ steps.resolve.outputs.previous_commit }}
+          NEXT_VERSION: ${{ steps.resolve.outputs.next }}
+          UPSTREAM_COMMIT: ${{ steps.resolve.outputs.upstream_commit }}
+          ANCHOR: ${{ steps.merge.outputs.anchor }}
           BRANCH: ${{ steps.merge.outputs.branch }}
         run: |
           set -euo pipefail
@@ -296,8 +416,11 @@ jobs:
           Syncs upstream stable release \`rust-v${TARGET}\`.
 
           - Current workspace version: \`${CURRENT}\`
-          - Target workspace version: \`${TARGET}\`
           - Upstream tag: \`rust-v${TARGET}\`
+          - Upstream commit: \`${UPSTREAM_COMMIT}\`
+          - Target workspace version: \`${NEXT_VERSION}\`
+          - Previous upstream: \`${PREVIOUS_TAG:-none}\` (\`${PREVIOUS_COMMIT:-none}\`)
+          - Upstream ancestry anchor: \`${ANCHOR}\`
 
           Generated by \`.github/workflows/sync-upstream.yml\`.
           EOF
@@ -306,7 +429,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --base main \
             --head "$BRANCH" \
-            --title "chore: sync upstream v${TARGET}" \
+            --title "chore: sync upstream v${TARGET} as Konex v${NEXT_VERSION}" \
             --body "$body")"
           echo "url=$pr_url" >> "$GITHUB_OUTPUT"
           echo "Opened $pr_url"
@@ -354,9 +477,16 @@ jobs:
         shell: bash
         env:
           PR_URL: ${{ steps.pr.outputs.url }}
+          TARGET: ${{ steps.resolve.outputs.target }}
+          NEXT_VERSION: ${{ steps.resolve.outputs.next }}
+          UPSTREAM_COMMIT: ${{ steps.resolve.outputs.upstream_commit }}
         run: |
           set -euo pipefail
-          gh pr merge "$PR_URL" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+          gh pr merge "$PR_URL" --repo "$GITHUB_REPOSITORY" \
+            --merge \
+            --subject "chore: sync upstream v${TARGET} as Konex v${NEXT_VERSION}" \
+            --body "Merges upstream \`rust-v${TARGET}\` (\`${UPSTREAM_COMMIT}\`) as Konex \`v${NEXT_VERSION}\`, preserving upstream ancestry. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --delete-branch
           echo "Merged $PR_URL"
 
       - name: Start package workflow
@@ -393,8 +523,13 @@ jobs:
         env:
           CURRENT: ${{ steps.resolve.outputs.current }}
           TARGET: ${{ steps.resolve.outputs.target }}
+          PREVIOUS_TAG: ${{ steps.resolve.outputs.previous_tag }}
+          PREVIOUS_COMMIT: ${{ steps.resolve.outputs.previous_commit }}
+          NEXT_VERSION: ${{ steps.resolve.outputs.next }}
+          UPSTREAM_COMMIT: ${{ steps.resolve.outputs.upstream_commit }}
           CHANGED: ${{ steps.resolve.outputs.changed }}
           SKIP: ${{ steps.existing.outputs.skip }}
+          ANCHOR: ${{ steps.merge.outputs.anchor }}
           HAS_CHANGES: ${{ steps.commit.outputs.has_changes }}
           PR_URL: ${{ steps.pr.outputs.url }}
           CI_URL: ${{ steps.ci.outputs.url }}
@@ -404,7 +539,10 @@ jobs:
             echo "### Upstream sync"
             echo ""
             echo "- Current version: \`${CURRENT:-unknown}\`"
-            echo "- Target version: \`${TARGET:-unknown}\`"
+            echo "- Previous upstream: \`${PREVIOUS_TAG:-none}\` (\`${PREVIOUS_COMMIT:-none}\`)"
+            echo "- Upstream release: \`rust-v${TARGET:-unknown}\` (\`${UPSTREAM_COMMIT:-unknown}\`)"
+            echo "- Target Konex version: \`${NEXT_VERSION:-unknown}\`"
+            echo "- Ancestry anchor: \`${ANCHOR:-not-run}\`"
             if [[ "${CHANGED}" != "true" ]]; then
               echo "- Result: already up to date"
             elif [[ "${SKIP}" == "true" ]]; then

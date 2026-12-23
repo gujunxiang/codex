@@ -13,22 +13,45 @@ pub(crate) fn set_working_directory(command: &mut Command, state_dir: &Path) -> 
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => true,
         Err(err) => return Err(err.into()),
     };
-    if let Ok(value) = std::env::var("CODEX_HOME")
-        && !value.is_empty()
-    {
+    let konex_home = std::env::var("KONEX_HOME")
+        .ok()
+        .filter(|value| !value.is_empty());
+    let codex_home = std::env::var("CODEX_HOME")
+        .ok()
+        .filter(|value| !value.is_empty());
+    let effective = if konex_home.is_some() {
+        Some("KONEX_HOME")
+    } else if codex_home.is_some() {
+        Some("CODEX_HOME")
+    } else {
+        None
+    };
+    if let Some(effective) = effective {
         let home = codex_utils_home_dir::find_codex_home()?;
-        // Remove parent components without discarding a valid configured symlink alias.
-        let absolute = std::path::absolute(value)?;
-        let alias = home.join(&absolute);
-        let preserved = if alias.canonicalize().ok().as_ref() == Some(&home) {
-            alias.as_path()
-        } else if home.as_path().to_str().is_some() {
-            home.as_path()
-        } else {
-            // The home resolver ignores non-Unicode env values; keep the valid original alias.
-            absolute.as_path()
-        };
-        command.env("CODEX_HOME", preserved);
+        for name in ["KONEX_HOME", "CODEX_HOME"] {
+            let Ok(value) = std::env::var(name) else {
+                continue;
+            };
+            if value.is_empty() {
+                continue;
+            }
+            let absolute = std::path::absolute(value)?;
+            let preserved = if name == effective {
+                // Remove parent components without discarding a valid configured symlink alias.
+                let alias = home.join(&absolute);
+                if alias.canonicalize().ok().as_ref() == Some(&home) {
+                    alias.into_path_buf()
+                } else if home.as_path().to_str().is_some() {
+                    home.to_path_buf()
+                } else {
+                    // The home resolver ignores non-Unicode env values; keep the valid original alias.
+                    absolute
+                }
+            } else {
+                absolute
+            };
+            command.env(name, preserved);
+        }
     }
     // Preserve process-scoped paths before changing cwd; CA names match CUSTOM_CA_ENV_KEYS.
     for name in [

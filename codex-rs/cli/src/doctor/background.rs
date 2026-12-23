@@ -11,16 +11,16 @@ use std::num::NonZeroU32;
 use std::path::Path;
 
 use codex_core::config::Config;
+use codex_install_context::konex_daemon_state_dir;
 use serde::Deserialize;
 
 use super::CheckStatus;
 use super::DoctorCheck;
 
 const MAX_PROBE_ERROR_CHARS: usize = 120;
-const STATE_DIR_NAME: &str = "app-server-daemon";
 const SETTINGS_FILE_NAME: &str = "settings.json";
-const PID_FILE_NAME: &str = "app-server.pid";
-const UPDATE_PID_FILE_NAME: &str = "app-server-updater.pid";
+const PID_FILE_NAME: &str = "daemon.pid";
+const UPDATE_PID_FILE_NAME: &str = "daemon-updater.pid";
 const MAX_SETTINGS_BYTES: u64 = 16 * 1024;
 
 #[derive(Deserialize)]
@@ -42,7 +42,7 @@ struct ConfiguredUpdater {
 /// client connection problems without proving the daemon itself is broken.
 pub(super) async fn background_server_check(config: &Config) -> DoctorCheck {
     let mut details = Vec::new();
-    let state_dir = config.codex_home.join(STATE_DIR_NAME);
+    let state_dir = konex_daemon_state_dir(&config.codex_home);
     details.push(format!("daemon state dir: {}", state_dir.display()));
     push_file_detail(
         &mut details,
@@ -54,16 +54,6 @@ pub(super) async fn background_server_check(config: &Config) -> DoctorCheck {
         &mut details,
         "update-loop pid file",
         &state_dir.join(UPDATE_PID_FILE_NAME),
-    );
-    push_file_detail(
-        &mut details,
-        "dedicated pid file",
-        &state_dir.join("daemon.pid"),
-    );
-    push_file_detail(
-        &mut details,
-        "dedicated update-loop pid file",
-        &state_dir.join("daemon-updater.pid"),
     );
     push_configured_updater(&mut details, &state_dir.join(SETTINGS_FILE_NAME));
 
@@ -315,8 +305,8 @@ mod tests {
     #[tokio::test]
     async fn configured_updates_and_missing_updater_record_are_visible() {
         let temp = tempfile::tempdir().expect("tempdir");
-        let state_dir = temp.path().join(STATE_DIR_NAME);
-        std::fs::create_dir(&state_dir).expect("state dir");
+        let state_dir = konex_daemon_state_dir(temp.path());
+        std::fs::create_dir_all(&state_dir).expect("state dir");
         std::fs::write(
             state_dir.join(SETTINGS_FILE_NAME),
             r#"{"updater":{"autoUpdateEnabled":false,"updateIntervalMinutes":90}}"#,
@@ -331,8 +321,8 @@ mod tests {
             .filter(|detail| {
                 detail.starts_with("automatic updates:")
                     || detail.starts_with("update interval:")
+                    || detail.starts_with("pid file:")
                     || detail.starts_with("update-loop pid file:")
-                    || detail.starts_with("dedicated")
             })
             .map(|detail| {
                 detail

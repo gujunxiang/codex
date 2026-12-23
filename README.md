@@ -4,72 +4,69 @@
 </p>
 </br>
 If you want Codex in your code editor (VS Code, Cursor, Windsurf), <a href="https://developers.openai.com/codex/ide">install in your IDE.</a>
-</br>If you want the desktop app experience, run <code>codex app</code> or visit <a href="https://chatgpt.com/codex?app-landing-page=true">the Codex App page</a>.
+</br>If you want the desktop app experience, run <code>konex app</code> or visit <a href="https://chatgpt.com/codex?app-landing-page=true">the Codex App page</a>.
 </br>If you are looking for the <em>cloud-based agent</em> from OpenAI, <strong>Codex Web</strong>, go to <a href="https://chatgpt.com/codex">chatgpt.com/codex</a>.</p>
 
 ---
 
 ## Quickstart
 
-### Installing and running Codex CLI
+### Installing and running Konex
 
-Run the following on Mac or Linux to install Codex CLI:
-
-```shell
-curl -fsSL https://chatgpt.com/codex/install.sh | sh
-```
-
-Run the following on Windows to install Codex CLI:
+Run the following on macOS arm64, Linux x86_64 (glibc 2.35+, such as Ubuntu
+22.04+ or Debian 12+), or Linux arm64 (glibc 2.39+, such as Ubuntu 24.04+) to
+install Konex:
 
 ```shell
-powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"
+curl -fsSL https://github.com/gujunxiang/codex/releases/latest/download/install.sh | sh
 ```
 
-The standalone installers download from `https://releases.openai.com/codex` by default and fall back to GitHub Releases if a metadata or asset download is unavailable. To force GitHub Releases, set `CODEX_INSTALLER_USE_RELEASES_OPENAI_COM` to `false` (`0` and `no` are also accepted):
-
-```shell
-curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_INSTALLER_USE_RELEASES_OPENAI_COM=false sh
-```
+Run the following on Windows x64 to install Konex:
 
 ```powershell
-$env:CODEX_INSTALLER_USE_RELEASES_OPENAI_COM='false'; irm https://chatgpt.com/codex/install.ps1 | iex
+powershell -ExecutionPolicy ByPass -c "irm https://github.com/gujunxiang/codex/releases/latest/download/install.ps1 | iex"
 ```
 
-Codex CLI can also be installed via the following package managers:
+The installers resolve releases only from `gujunxiang/codex`, verify the
+checksums and package layout, and update only Konex-managed installations.
+Automatic updates follow the `latest` release and never downgrade. State uses
+the first configured value of `KONEX_HOME`, `CODEX_HOME`, or `~/.codex`, so
+existing configuration and authentication remain available. Managed packages
+live under `<Konex home>/packages/konex/`; managed daemon state and control
+sockets stay under `<Konex home>/konex/`, and legacy Codex package/state
+directories are left untouched.
 
-```shell
-# Install using npm
-npm install -g @openai/codex
-```
+Existing installations under the legacy `packages/standalone` or
+`packages/app-server-daemon` paths are not migrated or updated by this channel.
+Rerun the Konex installer to create a managed installation, then run `konex`;
+the old `codex` command and its files remain unchanged.
 
-```shell
-# Install using Homebrew
-brew install --cask codex
-```
+To install or roll back to an exact release, pass `--release X.Y.Z` to the Unix
+installer or `-Release X.Y.Z` to the PowerShell installer.
 
-Then simply run `codex` to get started.
+Then run `konex` to get started. Konex does not use upstream npm/pnpm/bun,
+Vite+ (`vp`), or Homebrew `codex` packages for self-updates.
 
 <details>
-<summary>You can also go to the <a href="https://github.com/openai/codex/releases/latest">latest GitHub Release</a> and download the appropriate binary for your platform.</summary>
+<summary>You can also go to the <a href="https://github.com/gujunxiang/codex/releases/latest">latest Konex GitHub Release</a> and download an archive for your platform.</summary>
 
-Each GitHub Release contains many executables, but in practice, you likely want one of these:
+Each release publishes Konex package archives for:
 
 - macOS
-  - Apple Silicon/arm64: `codex-aarch64-apple-darwin.tar.gz`
-  - x86_64 (older Mac hardware): `codex-x86_64-apple-darwin.tar.gz`
+  - Apple Silicon/arm64: `konex-package-aarch64-apple-darwin.tar.gz`
 - Linux
-  - x86_64: `codex-x86_64-unknown-linux-musl.tar.gz`
-  - arm64: `codex-aarch64-unknown-linux-musl.tar.gz`
-
-Each archive contains a single entry with the platform baked into the name (e.g., `codex-x86_64-unknown-linux-musl`), so you likely want to rename it to `codex` after extracting it.
+  - x86_64: `konex-package-x86_64-unknown-linux-gnu.tar.gz`
+  - arm64: `konex-package-aarch64-unknown-linux-gnu.tar.gz`
+- Windows
+  - x86_64: `konex-package-x86_64-pc-windows-msvc.zip`
 
 </details>
 
-### Using Codex with your ChatGPT plan
+### Signing in with your ChatGPT plan
 
-Run `codex` and select **Sign in with ChatGPT**. We recommend signing into your ChatGPT account to use Codex as part of your Plus, Pro, Business, Edu, or Enterprise plan. [Learn more about what's included in your ChatGPT plan](https://help.openai.com/en/articles/11369540-codex-in-chatgpt).
+Run `konex` and select **Sign in with ChatGPT**. This lets Konex use your Codex entitlement as part of your Plus, Pro, Business, Edu, or Enterprise plan. [Learn more about what's included in your ChatGPT plan](https://help.openai.com/en/articles/11369540-codex-in-chatgpt).
 
-You can also use Codex with an API key, but this requires [additional setup](https://developers.openai.com/codex/auth#sign-in-with-an-api-key).
+You can also use Konex with an API key, but this requires [additional setup](https://developers.openai.com/codex/auth#sign-in-with-an-api-key).
 
 ## Docs
 

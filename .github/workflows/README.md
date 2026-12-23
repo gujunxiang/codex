@@ -39,7 +39,9 @@ The workflows in this directory are split so that pull requests get fast, review
 ## Fork Package Releases
 
 - `package.yml` builds the four Konex package targets and uploads each target as an Actions artifact.
-- A full build on `main` also publishes tag `v<version>` and a GitHub Release containing the raw binaries, package archives, and `konex-package_SHA256SUMS`.
+- A full build on `main` also publishes immutable tag `v<version>` and a GitHub Release containing the raw binaries, package archives, `konex-package_SHA256SUMS`, `install.sh`, and `install.ps1`.
+- Run `package.yml` via `workflow_dispatch` on `main` with an empty target after merges that do not carry a sync or version-alignment marker, so the current release includes the installer assets used by self-update.
+- Konex versions only move forward. Upstream synchronization tracks imported upstream tags separately, so an upstream version collision still produces a higher Konex release version.
 - Single-target dispatches and builds from non-`main` refs keep their artifacts but do not publish a release.
 
 ### Public Bazel action cache

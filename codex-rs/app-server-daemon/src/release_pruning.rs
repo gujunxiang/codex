@@ -132,19 +132,14 @@ fn owned_mount(path: &Path) -> Result<u64> {
 }
 
 pub(crate) async fn prune(daemon: &Daemon, root: &Path, settings: &DaemonSettings) -> Result<()> {
-    let home = daemon
-        .settings_file
-        .parent()
-        .and_then(Path::parent)
-        .context("missing Codex home")?;
-    // Require a real dedicated root, never a shared alias or an in-progress migration.
+    let home = daemon.codex_home.as_path();
+    // Require Konex's dedicated daemon package root.
     let releases = root.join("releases");
     let mount = owned_mount(&home.join("packages"))?;
     anyhow::ensure!(
-        root == home.join("packages/app-server-daemon")
+        root == managed_install::package_root(home)
             && owned_mount(root)? == mount
-            && owned_mount(&releases)? == mount
-            && root.join(".migration-current").symlink_metadata().is_err(),
+            && owned_mount(&releases)? == mount,
         "invalid daemon package directory"
     );
     let releases = releases.canonicalize()?;
@@ -212,10 +207,7 @@ pub(crate) async fn prune(daemon: &Daemon, root: &Path, settings: &DaemonSetting
             .and_then(|s| s.strip_suffix(&format!("-{}", manifest.target)));
         if !(name == format!("{}-{}", manifest.version, manifest.target)
             || local.is_some_and(|digest| blake3::Hash::from_hex(digest).is_ok()))
-            || !matches!(
-                manifest.entrypoint.as_str(),
-                "bin/konex" | "bin/konex.exe" | "bin/codex" | "bin/codex.exe"
-            )
+            || !matches!(manifest.entrypoint.as_str(), "bin/konex" | "bin/konex.exe")
         {
             continue;
         }
@@ -227,18 +219,6 @@ pub(crate) async fn prune(daemon: &Daemon, root: &Path, settings: &DaemonSetting
         }
         let mut pending = vec![path.clone()];
         while let Some(child) = pending.pop() {
-            // The Unix installer adds this alias; it never traverses outside the release.
-            #[cfg(unix)]
-            if child == path.join("codex")
-                && std::fs::read_link(&child)
-                    .ok()
-                    .as_deref()
-                    .is_some_and(|target| {
-                        target == Path::new("bin/konex") || target == Path::new("bin/codex")
-                    })
-            {
-                continue;
-            }
             if !owned_mount(&child).is_ok_and(|id| id == mount) {
                 continue 'releases;
             }

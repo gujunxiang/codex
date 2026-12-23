@@ -1,6 +1,5 @@
-//! Installs complete CLI packages after confirmation. Initial starts preserve
-//! existing selections; explicit replacements migrate to dedicated packages and stay pinned.
-//! WinGet sources are verified in their original layout before staging a canonical daemon package.
+//! Installs complete Konex CLI packages after confirmation.
+//! Initial starts preserve existing selections; explicit replacements stay pinned.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,6 +10,7 @@ use anyhow::Result;
 use anyhow::anyhow;
 use codex_install_context::CodexPackageManifest;
 use codex_install_context::InstallContext;
+use codex_install_context::KONEX_SUPPORTED_UPDATE_TARGETS;
 
 use crate::Daemon;
 use crate::install_lock::acquire_install_lock;
@@ -75,7 +75,7 @@ pub async fn update_from_cli(
             .ok()
             .map(|info| info.app_server_version),
         managed_codex_path,
-        message: "The CLI package is selected and pinned. Run `codex app-server daemon update` to return to production updates.".to_string(),
+        message: "The CLI package is selected and pinned. Run `konex app-server daemon update` to return to production updates.".to_string(),
     }))
 }
 
@@ -93,20 +93,14 @@ async fn prepare_from_package(
     running_exe: &Path,
     confirm: impl FnOnce(&InstallRequest) -> Result<bool>,
 ) -> Result<bool> {
-    let home = daemon
-        .settings_file
-        .parent()
-        .and_then(Path::parent)
-        .context("daemon settings path has no Codex home")?;
-    let previous_root = managed_install::package_root(home);
-    let root = home.join("packages/app-server-daemon");
+    let home = daemon.codex_home.as_path();
+    let root = managed_install::package_root(home);
     anyhow::ensure!(
-        daemon.managed_codex_bin.starts_with(&previous_root),
+        daemon.managed_codex_bin.starts_with(&root),
         "daemon package location changed; retry the command"
     );
     if mode == InstallMode::Missing {
-        if previous_root != root
-            || daemon.running_backend_instance(settings).await?.is_some()
+        if daemon.running_backend_instance(settings).await?.is_some()
             || crate::client::probe(&daemon.socket_path).await.is_ok()
         {
             return Ok(true);
@@ -118,17 +112,13 @@ async fn prepare_from_package(
         }
     }
     std::fs::create_dir_all(&root)?;
-    anyhow::ensure!(
-        managed_install::package_root(home) == previous_root,
-        "daemon package location changed; retry the command"
-    );
     let backend = daemon.running_backend_instance(settings).await?;
     anyhow::ensure!(
         backend.is_some() || crate::client::probe(&daemon.socket_path).await.is_err(),
-        "app server is running but is not managed by codex app-server daemon"
+        "app server is running but is not managed by Konex app-server daemon"
     );
     let selected = managed_install::managed_codex_bin(home);
-    let current = previous_root.join("current");
+    let current = root.join("current");
     let previous_release = current.canonicalize().ok();
     // Two dangling selections can have different targets even though neither resolves.
     let previous_link = std::fs::read_link(&current).ok();
@@ -141,9 +131,9 @@ async fn prepare_from_package(
     if !installed {
         anyhow::ensure!(
             backend.is_none(),
-            "stop the daemon with `codex app-server daemon stop` before repairing its package"
+            "stop the daemon with `konex app-server daemon stop` before repairing its package"
         );
-        if previous_root == root && previous_link.is_none() {
+        if previous_link.is_none() {
             anyhow::ensure!(
                 matches!(current.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound),
                 "cannot replace {}; move the incomplete selection aside before retrying",
@@ -156,44 +146,27 @@ async fn prepare_from_package(
         "daemon selection changed; retry the command"
     );
     let source = source.context(
-        "this CLI has no complete local package; install a packaged Codex CLI or use the standalone installer",
+        "this CLI has no complete Konex package; install Konex with the Konex installer",
     )?;
     anyhow::ensure!(
         !root.canonicalize()?.starts_with(source.canonicalize()?),
-        "CODEX_HOME must be outside the source CLI package"
+        "Konex state root must be outside the source CLI package"
     );
     let manifest_bytes = std::fs::read(source.join("codex-package.json"))?;
     let manifest: CodexPackageManifest = serde_json::from_slice(&manifest_bytes)?;
     let version = manifest.version.to_string();
     let target = platform_target()?;
-    let mut metadata: serde_json::Value = serde_json::from_slice(&manifest_bytes)?;
+    let metadata: serde_json::Value = serde_json::from_slice(&manifest_bytes)?;
     let entrypoint = if cfg!(windows) {
-        "bin/codex.exe"
+        "bin/konex.exe"
     } else {
-        "bin/codex"
-    };
-    // The fork's packages use `konex`; accept the upstream `codex` name too.
-    let accepted_entrypoints = if cfg!(windows) {
-        ["bin/konex.exe", "bin/codex.exe"]
-    } else {
-        ["bin/konex", "bin/codex"]
+        "bin/konex"
     };
     let source_entrypoint = metadata["entrypoint"].as_str().unwrap_or_default();
-    let winget = cfg!(windows)
-        && metadata["layoutVersion"] == 1
-        && source_entrypoint == format!("codex-{target}.exe");
     anyhow::ensure!(
-        metadata["target"] == target
-            && (accepted_entrypoints.contains(&source_entrypoint) || winget),
-        "the CLI package does not match this platform or executable"
+        metadata["target"] == target && source_entrypoint == entrypoint,
+        "the Konex CLI package does not match this platform or executable"
     );
-    // Non-WinGet packages keep the entrypoint recorded in their manifest; the
-    // WinGet archive reverses its root filenames into `bin/codex[.exe]`.
-    let installed_entrypoint = if winget {
-        entrypoint.to_string()
-    } else {
-        source_entrypoint.to_string()
-    };
     validate_package(source, source_entrypoint)?;
     // A local build may replace the executable while confirmation is pending.
     let running_identity = managed_install::executable_identity(running_exe).await?;
@@ -234,10 +207,6 @@ async fn prepare_from_package(
     };
     let settings = current_settings.as_ref().unwrap_or(settings);
     let _install_lock = acquire_install_lock(&root).await?;
-    anyhow::ensure!(
-        managed_install::package_root(home) == previous_root,
-        "daemon package location changed; retry the command"
-    );
     if mode == InstallMode::Missing && managed_install::managed_codex_bin(home).is_file() {
         return Ok(true);
     }
@@ -251,7 +220,8 @@ async fn prepare_from_package(
         "daemon running state changed while awaiting confirmation; retry the command"
     );
     let backend = current_backend;
-    let stable = stable_version(&version).is_some();
+    let stable =
+        stable_version(&version).is_some() && KONEX_SUPPORTED_UPDATE_TARGETS.contains(&target);
     let releases = root.join("releases");
     std::fs::create_dir_all(&releases)?;
     let stage = tempfile::Builder::new()
@@ -259,11 +229,7 @@ async fn prepare_from_package(
         .tempdir_in(&releases)?;
     let mut staged_digests = BTreeMap::new();
     let digest = package_tree(source, Some(stage.path()), &mut staged_digests)?;
-    let staged_exe = if cfg!(target_os = "macos") && stage.path().join("CodexCLI.app").is_dir() {
-        Path::new("CodexCLI.app/Contents/MacOS/codex")
-    } else {
-        Path::new(source_entrypoint)
-    };
+    let staged_exe = Path::new(source_entrypoint);
     anyhow::ensure!(
         package_tree(source, /*destination*/ None, &mut BTreeMap::new())? == digest
             && std::fs::read(stage.path().join("codex-package.json"))? == manifest_bytes
@@ -271,52 +237,9 @@ async fn prepare_from_package(
                 == Some(&running_identity.digest),
         "the CLI package changed while preparing the daemon or differs from the running executable"
     );
-    // Reverse the WinGet archive's root filenames only after verifying the copied
-    // source. Hash the final tree for reuse, since it now differs from the source.
-    let digest = if winget {
-        std::fs::create_dir_all(stage.path().join("bin"))?;
-        #[cfg(windows)]
-        for (from, to) in [
-            (staged_exe, Path::new(entrypoint)),
-            (
-                Path::new("codex-code-mode-host.exe"),
-                Path::new("bin/codex-code-mode-host.exe"),
-            ),
-        ] {
-            windows::publish_release(&stage.path().join(from), &stage.path().join(to)).await?;
-            if let Some(digest) = staged_digests.remove(from) {
-                staged_digests.insert(to.to_path_buf(), digest);
-            }
-        }
-        let voice_path = stage.path().join("codex-resources/voice/manifest.json");
-        if voice_path.try_exists()? {
-            let mut voice: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&voice_path)?)?;
-            let checksums = voice["sha256"]
-                .as_object_mut()
-                .context("invalid WinGet voice manifest checksums")?;
-            let checksum = checksums
-                .remove(source_entrypoint)
-                .context("WinGet voice manifest is missing the CLI checksum")?;
-            checksums.insert(entrypoint.to_string(), checksum);
-            let bytes = serde_json::to_vec_pretty(&voice)?;
-            std::fs::write(voice_path, &bytes)?;
-            staged_digests.insert(
-                PathBuf::from("codex-resources/voice/manifest.json"),
-                blake3::hash(&bytes),
-            );
-        }
-        metadata["entrypoint"] = entrypoint.into();
-        let bytes = serde_json::to_vec_pretty(&metadata)?;
-        std::fs::write(stage.path().join("codex-package.json"), &bytes)?;
-        staged_digests.insert(PathBuf::from("codex-package.json"), blake3::hash(&bytes));
-        package_tree(stage.path(), /*destination*/ None, &mut staged_digests)?
-    } else {
-        digest
-    };
-    validate_package(stage.path(), &installed_entrypoint)?;
+    validate_package(stage.path(), entrypoint)?;
     let binary_version =
-        managed_install::managed_codex_version(&stage.path().join(&installed_entrypoint)).await?;
+        managed_install::managed_codex_version(&stage.path().join(entrypoint)).await?;
     anyhow::ensure!(
         !stable || version == binary_version,
         "the CLI package version does not match its executable"
@@ -331,7 +254,7 @@ async fn prepare_from_package(
     // directory intact and use a distinct, reusable local release name.
     while mode == InstallMode::Replace
         && release.is_dir()
-        && !release.join(&installed_entrypoint).try_exists()?
+        && !release.join(entrypoint).try_exists()?
     {
         let alternate = blake3::hash(name.as_bytes());
         name = format!("local-{alternate}-{target}");
@@ -341,42 +264,25 @@ async fn prepare_from_package(
         if mode == InstallMode::Replace {
             crate::update_policy::ensure_allowed(daemon).await?;
         }
-        // Check both PID namespaces under the locks before publishing: even
-        // creating the release can make a dangling selection live again.
-        for (pid, updater) in [
-            (
-                crate::DAEMON_PID_FILE_NAME,
-                crate::DAEMON_UPDATE_PID_FILE_NAME,
-            ),
-            (
-                crate::LEGACY_PID_FILE_NAME,
-                crate::LEGACY_UPDATE_PID_FILE_NAME,
-            ),
-        ] {
-            let mut paths = daemon.backend_paths(settings);
-            paths.pid_file.set_file_name(pid);
-            paths.update_pid_file.set_file_name(updater);
-            for path in [&paths.pid_file, &paths.update_pid_file] {
-                anyhow::ensure!(
-                    !path.is_symlink(),
-                    "cannot verify daemon PID file {}",
-                    path.display()
-                );
-            }
+        let paths = daemon.backend_paths(settings);
+        for path in [&paths.pid_file, &paths.update_pid_file] {
             anyhow::ensure!(
-                !crate::backend::pid_backend(paths.clone())
-                    .is_starting_or_running()
-                    .await?
-                    && !crate::backend::pid_update_loop_backend(paths)
-                        .is_starting_or_running()
-                        .await?,
-                "the daemon or updater is starting or running; both must be stopped before repairing the package"
+                !path.is_symlink(),
+                "cannot verify daemon PID file {}",
+                path.display()
             );
         }
         anyhow::ensure!(
-            managed_install::package_root(home) == previous_root
-                && selection_unchanged()
-                && crate::client::probe(&daemon.socket_path).await.is_err(),
+            !crate::backend::pid_backend(paths.clone())
+                .is_starting_or_running()
+                .await?
+                && !crate::backend::pid_update_loop_backend(paths)
+                    .is_starting_or_running()
+                    .await?,
+            "the daemon or updater is starting or running; both must be stopped before repairing the package"
+        );
+        anyhow::ensure!(
+            selection_unchanged() && crate::client::probe(&daemon.socket_path).await.is_err(),
             "daemon selection or socket ownership changed while preparing its package; retry the command"
         );
     }
@@ -389,17 +295,13 @@ async fn prepare_from_package(
             "an existing daemon release has different contents; refusing to overwrite it"
         );
     } else {
-        #[cfg(unix)]
-        if !stage.path().join("codex").exists() {
-            std::os::unix::fs::symlink(&installed_entrypoint, stage.path().join("codex"))?;
-        }
         #[cfg(windows)]
         windows::publish_release(stage.path(), &release).await?;
         #[cfg(not(windows))]
         std::fs::rename(stage.path(), &release)?;
     }
     let release = release.canonicalize()?;
-    let standalone = home.join("packages/standalone");
+    let standalone = managed_install::standalone_package_root(home);
     let canonical_source = source.canonicalize()?;
     let follows_latest = mode == InstallMode::Missing
         && stable
@@ -410,13 +312,12 @@ async fn prepare_from_package(
                 .as_deref()
                 == canonical_source.file_name().and_then(|name| name.to_str()));
     anyhow::ensure!(
-        managed_install::package_root(home) == previous_root
-            && (backend.is_some() || crate::client::probe(&daemon.socket_path).await.is_err()),
-        "daemon package location or socket ownership changed while preparing its package; retry the command"
+        backend.is_some() || crate::client::probe(&daemon.socket_path).await.is_err(),
+        "daemon socket ownership changed while preparing its package; retry the command"
     );
     #[cfg(windows)]
     if backend.is_some() {
-        crate::backend::windows::ensure_detached_launch(&release.join(&installed_entrypoint))?;
+        crate::backend::windows::ensure_detached_launch(&release.join(entrypoint))?;
     }
     if mode == InstallMode::Replace && installed {
         crate::update_policy::ensure_allowed(daemon).await?;
@@ -425,7 +326,7 @@ async fn prepare_from_package(
                 .stop()
                 .await?;
             anyhow::ensure!(
-                managed_install::package_root(home) == previous_root && selection_unchanged(),
+                selection_unchanged(),
                 "daemon selection changed while preparing its package; retry the command"
             );
             if let Some(backend) = &backend {
@@ -487,11 +388,11 @@ async fn prepare_from_package(
             update_pid_file: daemon
                 .update_pid_file
                 .with_file_name(crate::DAEMON_UPDATE_PID_FILE_NAME),
-            managed_codex_bin: root.join("current").join(&installed_entrypoint),
+            managed_codex_bin: root.join("current").join(entrypoint),
             ..daemon.clone()
         };
         selected.start_managed_backend(settings).await.context(
-            "daemon package selected but could not start; retry with `codex app-server daemon start`",
+            "daemon package selected but could not start; retry with `konex app-server daemon start`",
         )?;
         selected.wait_until_ready().await?;
     }
@@ -515,18 +416,6 @@ fn package_tree(
     let mut paths = vec![root.to_path_buf()];
     while let Some(path) = paths.pop() {
         let relative = path.strip_prefix(root)?;
-        // The Unix installer adds this alias outside the package layout.
-        if cfg!(unix)
-            && relative == Path::new("codex")
-            && std::fs::read_link(&path)
-                .ok()
-                .as_deref()
-                .is_some_and(|target| {
-                    target == Path::new("bin/konex") || target == Path::new("bin/codex")
-                })
-        {
-            continue;
-        }
         anyhow::ensure!(
             path.canonicalize()?.starts_with(&canonical_root),
             "package link escapes its root"
@@ -588,16 +477,12 @@ fn stable_version(value: &str) -> Option<semver::Version> {
 }
 
 fn validate_package(root: &Path, entrypoint: &str) -> Result<()> {
-    let code_mode_host_names = if cfg!(windows) {
-        ["konex-code-mode-host.exe", "codex-code-mode-host.exe"]
+    let code_mode_host_name = if cfg!(windows) {
+        "konex-code-mode-host.exe"
     } else {
-        ["konex-code-mode-host", "codex-code-mode-host"]
+        "konex-code-mode-host"
     };
-    let code_mode_host = code_mode_host_names
-        .iter()
-        .map(|name| Path::new(entrypoint).with_file_name(name))
-        .find(|path| root.join(path).is_file())
-        .unwrap_or_else(|| Path::new(entrypoint).with_file_name(code_mode_host_names[0]));
+    let code_mode_host = Path::new(entrypoint).with_file_name(code_mode_host_name);
     let code_mode_host = code_mode_host.to_string_lossy();
     let mut names = vec![
         "codex-package.json",
@@ -620,7 +505,7 @@ fn validate_package(root: &Path, entrypoint: &str) -> Result<()> {
     for name in names {
         if !root.join(name).is_file() {
             return Err(anyhow!(
-                "local Codex package is missing {name}; reinstall the CLI or use the standalone installer"
+                "local Konex package is missing {name}; reinstall Konex with the Konex installer"
             ));
         }
         #[cfg(unix)]
@@ -628,7 +513,7 @@ fn validate_package(root: &Path, entrypoint: &str) -> Result<()> {
             use std::os::unix::fs::PermissionsExt;
             if std::fs::metadata(root.join(name))?.permissions().mode() & 0o111 == 0 {
                 return Err(anyhow!(
-                    "local Codex package file {name} is not executable; reinstall the CLI or use the standalone installer"
+                    "local Konex package file {name} is not executable; reinstall Konex with the Konex installer"
                 ));
             }
         }

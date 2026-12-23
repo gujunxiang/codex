@@ -1344,7 +1344,10 @@ See the Konex keymap documentation for supported actions and examples."
         });
         let runtime_keymap = startup_try!(runtime_keymap);
         #[cfg(not(debug_assertions))]
-        let upgrade_version = crate::updates::get_upgrade_version(&config);
+        let upgrade = crate::updates::get_upgrade_version(&config).and_then(|latest_version| {
+            crate::update_action::get_update_action()
+                .map(|update_action| (latest_version, update_action))
+        });
 
         let agents_overview =
             agents_overview::AgentsOverviewState::new(local_settings.tui.agents_overview_grouping);
@@ -1657,13 +1660,13 @@ See the Konex keymap documentation for supported actions and examples."
         let mut waiting_for_initial_session_header = true;
 
         #[cfg(not(debug_assertions))]
-        let pre_loop_exit_reason = if let Some(latest_version) = upgrade_version {
+        let pre_loop_exit_reason = if let Some((latest_version, update_action)) = upgrade {
             let control = Box::pin(app.handle_event(
                 tui,
                 &mut app_server,
                 AppEvent::InsertHistoryCell(Box::new(UpdateAvailableHistoryCell::new(
                     latest_version,
-                    crate::update_action::get_update_action(),
+                    update_action,
                 ))),
             ))
             .await;

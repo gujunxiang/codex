@@ -297,12 +297,11 @@ async fn verified_daemon_session(
         }
         .into());
     }
-    let home = status
-        .socket_path
-        .parent()
-        .and_then(std::path::Path::parent)
-        .ok_or_else(|| "Could not locate background server settings.".to_string())?;
-    Ok((session, home.join("app-server-daemon/settings.json")))
+    let settings_path = codex_install_context::konex_daemon_settings_path_from_control_socket(
+        status.socket_path.as_path(),
+    )
+    .ok_or_else(|| "Could not locate background server settings.".to_string())?;
+    Ok((session, settings_path))
 }
 
 async fn run(mut session: AppServerSession, action: Action) -> Outcome {

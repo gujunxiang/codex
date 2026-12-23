@@ -28,14 +28,14 @@ impl TestDaemon {
         let target = if cfg!(target_os = "macos") {
             format!("{}-apple-darwin", std::env::consts::ARCH)
         } else {
-            format!("{}-unknown-linux-musl", std::env::consts::ARCH)
+            format!("{}-unknown-linux-gnu", std::env::consts::ARCH)
         };
-        let standalone = home.path().join("packages/standalone");
+        let standalone = home.path().join("packages/konex/app-server-daemon");
         let release_name = format!("0.0.0-{target}");
         let managed = standalone
             .join("releases")
             .join(&release_name)
-            .join("bin/codex");
+            .join("bin/konex");
         std::fs::create_dir_all(managed.parent().context("managed bin parent")?)?;
         // Preserve the installed path without invalidating the shared CLI's Rosetta cache.
         #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
@@ -62,9 +62,9 @@ impl TestDaemon {
             standalone.join("current"),
         )?;
         // Model a daemon that was previously launched and is currently stopped.
-        let state = home.path().join("app-server-daemon");
-        std::fs::create_dir(&state)?;
-        std::fs::write(state.join("app-server.stderr.log"), b"")?;
+        let state = home.path().join("konex/app-server-daemon");
+        std::fs::create_dir_all(&state)?;
+        std::fs::write(state.join("daemon.stderr.log"), b"")?;
         Ok(Self {
             home,
             codex,
@@ -92,7 +92,7 @@ impl TestDaemon {
     }
 
     pub(super) fn pid(&self, name: &str) -> Result<u32> {
-        let record = std::fs::read(self.home.path().join("app-server-daemon").join(name))
+        let record = std::fs::read(self.home.path().join("konex/app-server-daemon").join(name))
             .with_context(|| format!("failed to read {name}"))?;
         Ok(serde_json::from_slice::<Value>(&record)?["pid"]
             .as_u64()
@@ -107,7 +107,7 @@ impl Drop for TestDaemon {
             let _ = child.wait();
         }
         let _ = self.lifecycle("stop");
-        if let Ok(pid) = self.pid("app-server-updater.pid") {
+        if let Ok(pid) = self.pid("daemon-updater.pid") {
             let _ = signal(pid, libc::SIGTERM);
         }
     }
