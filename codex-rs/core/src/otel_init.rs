@@ -27,6 +27,7 @@ pub fn build_provider(
         metrics_exporter: OtelExporter::None,
         runtime_metrics: false,
         span_attributes: Default::default(),
+        resource_attributes: Default::default(),
         tracestate: Default::default(),
     })
 }
