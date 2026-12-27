@@ -1,7 +1,0 @@
----
-source: tui/src/app/startup_warnings_tests.rs
-expression: text
----
-⚠ Some Konex SQLite files on NFS have permissions other than 0600. Migration
-  preserves these permissions and requires your confirmation. Before running
-  `konex migrate-nfs-db`, stop Konex on every host that uses these databases.
